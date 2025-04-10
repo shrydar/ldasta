@@ -1,0 +1,64 @@
+pub use parser::{Instruction, Item, Operand, parse_lines};
+use std::collections::HashMap;
+use utils::DataChunk;
+
+pub mod assembler;
+mod opcodes;
+mod parser;
+pub mod utils;
+
+pub type Address = usize;
+#[derive(Clone, Debug)]
+pub struct SymbolTable {
+    labels: HashMap<String, Address>,
+}
+
+pub struct Inclusions(HashMap<String, Vec<u8>>);
+
+impl Inclusions {
+    pub fn from<const COUNT: usize>(items: [(impl ToString, Vec<u8>); COUNT]) -> Self {
+        Self(items.into_iter().fold(HashMap::new(), |mut acc, pair| {
+            acc.insert(pair.0.to_string(), pair.1);
+            acc
+        }))
+    }
+}
+
+impl SymbolTable {
+    pub fn new() -> SymbolTable {
+        SymbolTable {
+            labels: HashMap::new(),
+        }
+    }
+    pub fn set_label(&mut self, label: &str, address: Address) {
+        self.labels.insert(label.to_string(), address);
+    }
+    pub fn get(&self, label: &str) -> Option<&Address> {
+        self.labels.get(label)
+    }
+}
+
+pub fn sysline(sa: Address) -> DataChunk {
+    assert!(sa > 999);
+    assert!(sa <= 65535);
+    let mut res: [u8; 13] = [
+        0x0c, 0x08, 0x84, 0x21, 0x9e, 0x30, 0x30, 0x30, 0x30, 0x30, 0x00, 0x00, 0x00,
+    ];
+    let slice = if sa < 10000 {
+        res[0] = 0x0b;
+        res[5] += ((sa / 1000) % 10) as u8;
+        res[6] += ((sa / 100) % 10) as u8;
+        res[7] += ((sa / 10) % 10) as u8;
+        res[8] += ((sa / 1) % 10) as u8;
+        res[9] = 0;
+        &res[..12]
+    } else {
+        res[5] += ((sa / 10000) % 10) as u8;
+        res[6] += ((sa / 1000) % 10) as u8;
+        res[7] += ((sa / 100) % 10) as u8;
+        res[8] += ((sa / 10) % 10) as u8;
+        res[9] += ((sa / 1) % 10) as u8;
+        &res[..13]
+    };
+    DataChunk::new(slice, 0x0801)
+}

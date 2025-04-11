@@ -16,11 +16,17 @@ pub struct SymbolTable {
 pub struct Inclusions(HashMap<String, Vec<u8>>);
 
 impl Inclusions {
+    pub fn new() -> Inclusions {
+        Inclusions(HashMap::new())
+    }
     pub fn from<const COUNT: usize>(items: [(impl ToString, Vec<u8>); COUNT]) -> Self {
         Self(items.into_iter().fold(HashMap::new(), |mut acc, pair| {
             acc.insert(pair.0.to_string(), pair.1);
             acc
         }))
+    }
+    pub fn insert<S: ToString>(&mut self, key: S, value: Vec<u8>) {
+        self.0.insert(key.to_string(), value);
     }
 }
 

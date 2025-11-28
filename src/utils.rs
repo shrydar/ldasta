@@ -5,7 +5,7 @@ use std::io;
 use std::io::prelude::*;
 use std::path::Path;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DataChunk {
     pub data: Vec<u8>,
     pub addr: Address,

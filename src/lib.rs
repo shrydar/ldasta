@@ -5,10 +5,12 @@ use utils::DataChunk;
 pub mod assembler;
 mod opcodes;
 mod parser;
+mod tests;
 pub mod utils;
 
 pub type Address = usize;
-#[derive(Clone, Debug)]
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct SymbolTable {
     labels: HashMap<String, Address>,
 }

@@ -260,7 +260,7 @@ fn parse_instruction(input: &str) -> IResult<&str, Instruction> {
 }
 
 fn parse_comment(input: &str) -> IResult<&str, ()> {
-    tuple((space0, char(';'), not_line_ending))(input).map(|(ni, _)| ((ni, ())))
+    tuple((space0, char(';'), not_line_ending))(input).map(|(ni, _)| (ni, ()))
 }
 
 fn parse_non_comment_item(input: &str) -> IResult<&str, Item> {

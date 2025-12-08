@@ -6,99 +6,99 @@ AddressingMode::IMP
     4  0x100+S     W  db=p|0x30;  s-=1;
     5  0x100+S     W  p=p|0x0C;
     6  $FFFE       R  latch=db;
-    7  $FFFF       R  pc=(db<<8)|latch;
+    7  $FFFF       R  pc=(db<<8)|latch; end();
 
   OpCat::RTI
     2  PC          R  ;
     3  0x100+S     R  s+=1;
     4  0x100+S     R  p=db; s+=1;
     5  0x100+S     R  latch=db; s+=1;
-    6  0x100+S     R  pc=(db<<8)|latch;
+    6  0x100+S     R  pc=(db<<8)|latch; end();
 
   OpCat::Return
     2  PC          R  ;
     3  0x100+S     R  s+=1;
     4  0x100+S     R  s+=1; latch=db;
     5  0x100+S     R  pc=(db<<8)|latch;
-    6  PC          R  pc+=1;
+    6  PC          R  pc+=1; end();
 
   OpCat::Push
     2  PC          R  db=operation();
-    3  0x100+S     W  s-=1;
+    3  0x100+S     W  s-=1; end();
 
   OpCat::Pop
     2  PC          R  ;
     3  0x100+S     R  s+=1;
-    4  0x100+S     R  operation();
+    4  0x100+S     R  operation(); end();
 
   OpCat::Misc
-    2  PC          R  operation();
+    2  PC          R  operation(); end();
 
 AddressingMode::IMM
   OpCat::Read
-    2  PC          R  pc+=1; operation();
+    2  PC          R  pc+=1; operation(); end();
 
 AddressingMode::ABS
   OpCat::Branch
     2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc=(db<<8)|latch;
+    3  PC          R  pc=(db<<8)|latch; end();
 
   OpCat::Call
     2  PC          R  pc+=1; latch=db;
-    3  0x100+S     R  ;
-    4  0x100+S     W  push PCH on stack, decrement S
-    5  0x100+S     W  push PCL on stack, decrement S
-    6  PC          R  pc=(db<<8)|latch;
+    3  0x100+S     R  db=(pc>>8)&0xFF;;
+    4  0x100+S     W  s-=1; db=pc&0xff;
+    5  0x100+S     W  s-=1;
+    6  PC          R  pc=(db<<8)|latch; end();
 
   OpCat::Read
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(latch<<8)|db
-    4  ptr         R  read from effective address
+    4  ptr         R  operation(); end();
 
   OpCat::RMW
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(latch<<8)|db;
     4  ptr         R  read from effective address
     5  ptr         W  db=operation();
-    6  ptr         W  ;
+    6  ptr         W  end();
 
   OpCat::Write
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(latch<<8)|db; db=operation();
-    4  ptr         W  ;
+    4  ptr         W  end();
 
 AddressingMode::AZP
   OpCat::Read
     2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  operation();
+    3  ptr         R  operation(); end();
 
   OpCat::RMW
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  ;
     4  ptr         W  db=operation();
-    5  ptr         W  ;
+    5  ptr         W  end();
 
   OpCat::Write
     2  PC          R  pc+=1; ptr=db; db=operation();
-    3  ptr         W  ;
+    3  ptr         W  end();
 
 AddressingMode::ZPX
   OpCat::Read
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  ;
-    4  q(ptr,X)    R  operation();
+    4  q(ptr,X)    R  operation(); end();
 
   OpCat::RMW
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  read from address, add index register X to it
     4  q(ptr,X)    R  read from effective address
     5  q(ptr,X)    W  db=operation();
-    6  q(ptr,X)    W  ;
+    6  q(ptr,X)    W  end();
 
   OpCat::Write
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  db=operation();
-    4  q(ptr,X)    W  ;
+    4  q(ptr,X)    W  end();
 
 AddressingMode::ZPY
   OpCat::Read
@@ -109,47 +109,47 @@ AddressingMode::ZPY
   OpCat::Write
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  db=operation();
-    4  q(ptr,Y)    W  ;
+    4  q(ptr,Y)    W  end();
 
 AddressingMode::ABX
   OpCat::Read
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,X)    R  read from (wrong?) address, fix the high byte of effective address
-    5  ptr+X       R  if correction was required, read from correct address
+    4  q(ptr,X)    R  if(qOK) {operation(); end();}
+    5  ptr+X       R  operation(); end();
 
   OpCat::RMW
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,X)    R  read from (wrong?) address, fix the high byte of effective address
-    5  ptr+X       R  re-read from effective address
+    4  q(ptr,X)    R  ;
+    5  ptr+X       R  ;
     6  ptr+X       W  db=operation();
-    7  ptr+X       W  ;
+    7  ptr+X       W  end();
 
   OpCat::Write
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,X)    R  read from effective address, fix the high byte of effective address
-    5  ptr+X       W  ;
+    4  q(ptr,X)    R  db=operation();
+    5  ptr+X       W  end();
 
 AddressingMode::ABY
   OpCat::Read
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,Y)    R  read from (wrong?) address
-    5  ptr+Y       R  if correction was required, operation();
+    4  q(ptr,Y)    R  if(qOK) {operation(); end();}
+    5  ptr+Y       R  operation(); end();
 
   OpCat::Write
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,Y)    R  read from (wrong?) address, fix the high byte of effective address
-    5  ptr+Y       W  write to effective address
+    4  q(ptr,Y)    R  db=operation();
+    5  ptr+Y       W  end();
 
 AddressingMode::REL
   OpCat::Branch
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  If branch is taken
-    4  q(PC,latch) R  if page is crossed, fetch incorrect destination
+    2  PC          R  pc+=1; latch=db; if(!operation()) {end();}
+    3  PC          R  if(q(PC,latch)==pc+ext(latch)) {pc=pc+ext(latch); end();}
+    4  q(PC,latch) R  pc=pc+ext(latch); end();
 
 AddressingMode::IZX
   OpCat::Read
@@ -157,7 +157,7 @@ AddressingMode::IZX
     3  ptr         R  ;
     4  q(ptr,X)    R  latch=db;
     5  q(ptr,X+1)  R  ptr=(db<<8)|latch;
-    6  ptr         R  operation();
+    6  ptr         R  operation(); end();
 
   OpCat::RMW
     2  PC          R  pc+=1; ptr=db;
@@ -166,42 +166,42 @@ AddressingMode::IZX
     5  q(ptr,X+1)  R  ptr=(db<<8)|latch;
     6  ptr         R  ;
     7  ptr         W  db=operation();
-    8  ptr         W  ;
+    8  ptr         W  end();
 
   OpCat::Write
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  ;
     4  q(ptr,X)    R  latch=db;
     5  q(ptr,X+1)  R  ptr=(db<<8)|latch;
-    6  ptr         W  ;
+    6  ptr         W  end();
 
 AddressingMode::IZY
   OpCat::Read
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  latch=db;
     4  q(ptr,1)    R  ptr=(db<<8)|latch;
-    5  q(ptr,Y)    R  read from (wrong?) address
-    6  ptr+Y       R  if page bound was crossed
+    5  q(ptr,Y)    R  if(qOK) {operation(); end();}
+    6  ptr+Y       R  operation(); end();
 
   OpCat::RMW
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  latch=db;
     4  q(ptr,1)    R  ptr=(db<<8)|latch;
-    5  q(ptr,Y)    R  read from (wrong?) address
+    5  q(ptr,Y)    R  ;
     6  ptr+Y       R  latch=db;
     7  ptr+Y       W  db=operation();
-    8  ptr+Y       W  ;
+    8  ptr+Y       W  end();
 
   OpCat::Write
     2  PC          R  pc+=1; ptr=db;
     3  ptr         R  latch=db;
     4  q(ptr,1)    R  ptr=(db<<8)|latch;
     5  q(ptr,Y)    R  db=operation();
-    6  ptr+Y       W  ;
+    6  ptr+Y       W  end();
 
 AddressingMode::IND
   OpCat::Branch
     2  PC          R  pc+=1; latch=db;
     3  PC          R  pc+=1; ptr=(db<<8)|latch;
     4  ptr         R  latch=db;
-    5  q(ptr,1)    R  pc=(db<<8)|latch;
+    5  q(ptr,1)    R  pc=(db<<8)|latch; end();

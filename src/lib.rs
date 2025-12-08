@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use utils::DataChunk;
 
 pub mod assembler;
+mod emu;
 mod opcodes;
 mod parser;
 mod tests;

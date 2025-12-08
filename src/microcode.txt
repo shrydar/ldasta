@@ -1,0 +1,239 @@
+AddressingMode::IMP
+  Break
+    1  PC       R  fetch opcode, increment PC
+    2  PC       R  read next instruction byte (and throw it away), increment PC
+    3  0x100+S  W  push PCH on stack (with B flag set), decrement S
+    4  0x100+S  W  push PCL on stack, decrement S
+    5  0x100+S  W  push P on stack, decrement S
+    6  $FFFE    R  fetch PCL
+    7  $FFFF    R  fetch PCH
+
+  RTI
+    1  PC       R  fetch opcode, increment PC
+    2  PC       R  read next instruction byte (and throw it away)
+    3  0x100+S  R  increment S
+    4  0x100+S  R  pull P from stack, increment S
+    5  0x100+S  R  pull PCL from stack, increment S
+    6  0x100+S  R  pull PCH from stack
+
+  Return
+    1  PC       R  fetch opcode, increment PC
+    2  PC       R  read next instruction byte (and throw it away)
+    3  0x100+S  R  increment S
+    4  0x100+S  R  pull PCL from stack, increment S
+    5  0x100+S  R  pull PCH from stack
+    6  PC       R  increment PC
+
+  Push
+    1  PC       R  fetch opcode, increment PC
+    2  PC       R  read next instruction byte (and throw it away)
+    3  0x100+S  W  push register on stack, decrement S
+
+  Pop
+    1  PC       R  fetch opcode, increment PC
+    2  PC       R  read next instruction byte (and throw it away)
+    3  0x100+S  R  increment S
+    4  0x100+S  R  pull register from stack
+
+  Misc
+    1  PC       R  fetch opcode, increment PC
+    2  PC       R  read next instruction byte (and throw it away)
+
+AddressingMode::IMM
+  Read
+    1  PC       R  fetch opcode, increment PC
+    2  PC       R  fetch value, increment PC
+
+AddressingMode::ABS
+  Branch
+    1  PC       R  fetch opcode, increment PC
+    2  PC       R  fetch low address byte, increment PC
+    3  PC       R  copy low address byte to PCL, fetch high address byte to PCH
+
+  Call
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low address byte, increment PC
+    3  0x100+S      R  internal operation (predecrement S?)
+    4  0x100+S      W  push PCH on stack, decrement S
+    5  0x100+S      W  push PCL on stack, decrement S
+    6  PC           R  copy low address byte to PCL, fetch high address byte to PCH
+
+  Read
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low byte of address, increment PC
+    3  PC           R  fetch high byte of address, increment PC
+    4  addr         R  read from effective address
+
+  RMW
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low byte of address, increment PC
+    3  PC           R  fetch high byte of address, increment PC
+    4  addr         R  read from effective address
+    5  addr         W  write the value back to effective address, and do the operation on it
+    6  addr         W  write the new value to effective address
+
+  Write
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low byte of address, increment PC
+    3  PC           R  fetch high byte of address, increment PC
+    4  addr         W  write register to effective address
+
+AddressingMode::AZP
+  Read
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch address, increment PC
+    3  addr         R  read from effective address
+
+  RMW
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch address, increment PC
+    3  addr         R  read from effective address
+    4  addr         W  write the value back to effective address, and do the operation on it
+    5  addr         W  write the new value to effective address
+
+  Write
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch address, increment PC
+    3  addr         W  write register to effective address
+
+AddressingMode::ZPX
+  Read
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch address, increment PC
+    3  addr         R  read from address, add index register to it
+    4  addr+X*      R  read from effective address
+
+  RMW
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch address, increment PC
+    3  addr         R  read from address, add index register X to it
+    4  addr+X*      R  read from effective address
+    5  addr+X*      W  write the value back to effective address, and do the operation on it
+    6  addr+X*      W  write the new value to effective address
+
+  Write
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch address, increment PC
+    3  addr         R  read from address, add index register to it
+    4  addr+X*      W  write to effective address
+
+AddressingMode::ZPY
+  Read
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch address, increment PC
+    3  addr         R  read from address, add index register to it
+    4  addr+Y*      R  read from effective address
+
+  Write
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch address, increment PC
+    3  addr         R  read from address, add index register to it
+    4  addr+Y*      W  write to effective address
+
+AddressingMode::ABX
+  Read
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low byte of address, increment PC
+    3  PC           R  fetch high byte of address, add index register to low address byte, increment PC
+    4  addr+X*      R  read from effective address, fix the high byte of effective address
+    5+ addr+X       R  if correction was required, re-read from effective address
+
+  RMW
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low byte of address, increment PC
+    3  PC           R  fetch high byte of address, add index register X to low address byte, increment PC
+    4  addr+X*      R  read from effective address, fix the high byte of effective address
+    5  addr+X       R  re-read from effective address
+    6  addr+X       W  write the value back to effective address, and do the operation on it
+    7  addr+X       W  write the new value to effective address
+
+  Write
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low byte of address, increment PC
+    3  PC           R  fetch high byte of address, add index register to low address byte, increment PC
+    4  addr+X*      R  read from effective address, fix the high byte of effective address
+    5  addr+X       W  write to effective address
+
+AddressingMode::ABY
+  Read
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low byte of address, increment PC
+    3  PC           R  fetch high byte of address, add index register to low address byte, increment PC
+    4  addr+Y*      R  read from effective address, fix the high byte of effective address
+    5+ addr+Y       R  if correction was required, re-read from effective address
+
+  Write
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch low byte of address, increment PC
+    3  PC           R  fetch high byte of address, add index register to low address byte, increment PC
+    4  addr+Y*      R  read from effective address, fix the high byte of effective address
+    5  addr+Y       W  write to effective address
+
+AddressingMode::REL
+  Branch
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch operand, increment PC
+    3  PC           R  If branch is taken: Fetch opcode of next instruction, add operand to PCL.
+    4+ PC+im*       R  if page is crossed, fetch incorrect destination
+
+AddressingMode::IZX
+  Read
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch pointer address, increment PC
+    3  ptr          R  read from the address, add X to it
+    4  ptr+X*       R  fetch effective address low
+    5  ptr+X+1*     R  fetch effective address high
+    6  addr         R  read from effective address
+
+  RMW
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch pointer address, increment PC
+    3  ptr          R  read from the address, add X to it
+    4  ptr+X*       R  fetch effective address low
+    5  ptr+X+1*     R  fetch effective address high
+    6  addr         R  read from effective address
+    7  addr         W  write the value back to effective address, and do the operation on it
+    8  addr         W  write the new value to effective address
+
+  Write
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch pointer address, increment PC
+    3  ptr          R  read from the address, add X to it
+    4  ptr+X*       R  fetch effective address low
+    5  ptr+X+1*     R  fetch effective address high
+    6  addr         W  write to effective address
+
+AddressingMode::IZY
+  Read
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch pointer address, increment PC
+    3  ptr          R  fetch effective address low
+    4  ptr+1*       R  fetch effective address high, add Y to low byte of effective address
+    5  addr+Y*      R  read from effective address, fix high byte of effective address
+    6+ addr+Y       R  read from effective address (only if page boundary was crossed)
+
+  RMW
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch pointer address, increment PC
+    3  ptr          R  fetch effective address low
+    4  ptr+1*       R  fetch effective address high (within zp) , add Y to low byte of effective address
+    5  addr+Y*      R  read from effective address, fix high byte of effective address
+    6  addr+Y       R  read from effective address
+    7  addr+Y       W  write the value back to effective address, and do the operation on it
+    8  addr+Y       W  write the new value to effective address
+
+  Write
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch pointer address, increment PC
+    3  ptr          R  fetch effective address low
+    4  ptr+1*       R  fetch effective address high (within zp), add Y to low byte of effective address
+    5  addr+Y*      R  read from effective address, fix high byte of effective address
+    6  addr+Y       W  write to effective address
+
+AddressingMode::IND
+  Branch
+    1  PC           R  fetch opcode, increment PC
+    2  PC           R  fetch pointer address low, increment PC
+    3  PC           R  fetch pointer address high, increment PC
+    4  ptr          R  fetch low address to latch
+    5  ptr+1*       R  fetch PCH (from same page), copy latch to PCL

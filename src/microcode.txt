@@ -2,34 +2,34 @@
 AddressingMode::IMP
   OpCat::Break
     2  PC          R  pc+=1; db=(pc>>8)&0xFF;
-    3  0x100+S     W  db=pc&0xff; s-=1;
-    4  0x100+S     W  db=p|0x30;  s-=1;
-    5  0x100+S     W  p=p|0x0C;
-    6  $FFFE       R  latch=db;
-    7  $FFFF       R  pc=(db<<8)|latch; end();
+    3  0x100+s     W  db=pc&0xff; s-=1;
+    4  0x100+s     W  db=p|0x30;  s-=1;
+    5  0x100+s     W  p=p|0x0C;
+    6  0xFFFE      R  latch=db;
+    7  0xFFFF      R  pc=(db<<8)|latch; end();
 
   OpCat::RTI
     2  PC          R  ;
-    3  0x100+S     R  s+=1;
-    4  0x100+S     R  p=db; s+=1;
-    5  0x100+S     R  latch=db; s+=1;
-    6  0x100+S     R  pc=(db<<8)|latch; end();
+    3  0x100+s     R  s+=1;
+    4  0x100+s     R  p=db; s+=1;
+    5  0x100+s     R  latch=db; s+=1;
+    6  0x100+s     R  pc=(db<<8)|latch; end();
 
   OpCat::Return
     2  PC          R  ;
-    3  0x100+S     R  s+=1;
-    4  0x100+S     R  s+=1; latch=db;
-    5  0x100+S     R  pc=(db<<8)|latch;
+    3  0x100+s     R  s+=1;
+    4  0x100+s     R  s+=1; latch=db;
+    5  0x100+s     R  pc=(db<<8)|latch;
     6  PC          R  pc+=1; end();
 
   OpCat::Push
     2  PC          R  db=operation();
-    3  0x100+S     W  s-=1; end();
+    3  0x100+s     W  s-=1; end();
 
   OpCat::Pop
     2  PC          R  ;
-    3  0x100+S     R  s+=1;
-    4  0x100+S     R  operation(); end();
+    3  0x100+s     R  s+=1;
+    4  0x100+s     R  operation(); end();
 
   OpCat::Misc
     2  PC          R  operation(); end();
@@ -45,9 +45,9 @@ AddressingMode::ABS
 
   OpCat::Call
     2  PC          R  pc+=1; latch=db;
-    3  0x100+S     R  db=(pc>>8)&0xFF;;
-    4  0x100+S     W  s-=1; db=pc&0xff;
-    5  0x100+S     W  s-=1;
+    3  0x100+s     R  db=(pc>>8)&0xFF;;
+    4  0x100+s     W  s-=1; db=pc&0xff;
+    5  0x100+s     W  s-=1;
     6  PC          R  pc=(db<<8)|latch; end();
 
   OpCat::Read

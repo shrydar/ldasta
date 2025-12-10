@@ -2,6 +2,7 @@ use crate::assembler::{Assembler, preprocess_and_parse};
 use crate::opcodes::{AddressingMode, OpCat};
 use crate::utils::DataChunk;
 use crate::{Address, SymbolTable};
+use std::collections::HashMap;
 
 struct Mem {
     data: [u8; 65536],
@@ -15,6 +16,15 @@ impl Mem {
             self.data[(chunk.addr + i) & 0xffff] = chunk.data[i];
         }
     }
+}
+
+fn gen_decode_mapping() -> Vec<usize> {
+    let mut h = HashMap::new();
+    for (mode, opcat, start) in MICROCODE_SEQUENCE_STARTS {
+        h.insert((mode, opcat), start);
+    }
+
+    (0..256).map(|i| i).collect()
 }
 
 struct CPU {
@@ -32,6 +42,7 @@ struct CPU {
     latch: u8,
     ptr: u16,
     mcpc: usize,
+    opcode: u8, // most recently fetched
 }
 fn qm(ptr: u16, x: u8) -> u16 {
     let x = x as u16;
@@ -63,6 +74,7 @@ impl CPU {
             latch: 0,
             ptr: 0,
             mcpc: 0,
+            opcode: 0,
         }
     }
     fn jmp(&mut self, address: u16) {
@@ -76,6 +88,7 @@ impl CPU {
         0
     }
     fn decode(&mut self) -> usize {
+        self.opcode = self.db;
         // use opcode in self.db to look up next microcode pc
         0
     }

@@ -218,268 +218,268 @@ impl From<&str> for Operation {
         }
     }
 }
-const GRID: [(Operation, AddressingMode); 256] = [
-    (Operation::BRK, AddressingMode::IMP),
-    (Operation::ORA, AddressingMode::IZX),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::SLO, AddressingMode::IZX),
-    (Operation::NOP, AddressingMode::AZP),
-    (Operation::ORA, AddressingMode::AZP),
-    (Operation::ASL, AddressingMode::AZP),
-    (Operation::SLO, AddressingMode::AZP),
-    (Operation::PHP, AddressingMode::IMP),
-    (Operation::ORA, AddressingMode::IMM),
-    (Operation::ASL, AddressingMode::IMP),
-    (Operation::ANC, AddressingMode::IMM),
-    (Operation::NOP, AddressingMode::ABS),
-    (Operation::ORA, AddressingMode::ABS),
-    (Operation::ASL, AddressingMode::ABS),
-    (Operation::SLO, AddressingMode::ABS),
-    (Operation::BPL, AddressingMode::REL),
-    (Operation::ORA, AddressingMode::IZY),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::SLO, AddressingMode::IZY),
-    (Operation::NOP, AddressingMode::ZPX),
-    (Operation::ORA, AddressingMode::ZPX),
-    (Operation::ASL, AddressingMode::ZPX),
-    (Operation::SLO, AddressingMode::ZPX),
-    (Operation::CLC, AddressingMode::IMP),
-    (Operation::ORA, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::IMP),
-    (Operation::SLO, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::ABX),
-    (Operation::ORA, AddressingMode::ABX),
-    (Operation::ASL, AddressingMode::ABX),
-    (Operation::SLO, AddressingMode::ABX),
-    (Operation::JSR, AddressingMode::ABS),
-    (Operation::AND, AddressingMode::IZX),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::RLA, AddressingMode::IZX),
-    (Operation::BIT, AddressingMode::AZP),
-    (Operation::AND, AddressingMode::AZP),
-    (Operation::ROL, AddressingMode::AZP),
-    (Operation::RLA, AddressingMode::AZP),
-    (Operation::PLP, AddressingMode::IMP),
-    (Operation::AND, AddressingMode::IMM),
-    (Operation::ROL, AddressingMode::IMP),
-    (Operation::ANC, AddressingMode::IMM),
-    (Operation::BIT, AddressingMode::ABS),
-    (Operation::AND, AddressingMode::ABS),
-    (Operation::ROL, AddressingMode::ABS),
-    (Operation::RLA, AddressingMode::ABS),
-    (Operation::BMI, AddressingMode::REL),
-    (Operation::AND, AddressingMode::IZY),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::RLA, AddressingMode::IZY),
-    (Operation::NOP, AddressingMode::ZPX),
-    (Operation::AND, AddressingMode::ZPX),
-    (Operation::ROL, AddressingMode::ZPX),
-    (Operation::RLA, AddressingMode::ZPX),
-    (Operation::SEC, AddressingMode::IMP),
-    (Operation::AND, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::IMP),
-    (Operation::RLA, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::ABX),
-    (Operation::AND, AddressingMode::ABX),
-    (Operation::ROL, AddressingMode::ABX),
-    (Operation::RLA, AddressingMode::ABX),
-    (Operation::RTI, AddressingMode::IMP),
-    (Operation::EOR, AddressingMode::IZX),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::SRE, AddressingMode::IZX),
-    (Operation::NOP, AddressingMode::AZP),
-    (Operation::EOR, AddressingMode::AZP),
-    (Operation::LSR, AddressingMode::AZP),
-    (Operation::SRE, AddressingMode::AZP),
-    (Operation::PHA, AddressingMode::IMP),
-    (Operation::EOR, AddressingMode::IMM),
-    (Operation::LSR, AddressingMode::IMP),
-    (Operation::ALR, AddressingMode::IMM),
-    (Operation::JMP, AddressingMode::ABS),
-    (Operation::EOR, AddressingMode::ABS),
-    (Operation::LSR, AddressingMode::ABS),
-    (Operation::SRE, AddressingMode::ABS),
-    (Operation::BVC, AddressingMode::REL),
-    (Operation::EOR, AddressingMode::IZY),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::SRE, AddressingMode::IZY),
-    (Operation::NOP, AddressingMode::ZPX),
-    (Operation::EOR, AddressingMode::ZPX),
-    (Operation::LSR, AddressingMode::ZPX),
-    (Operation::SRE, AddressingMode::ZPX),
-    (Operation::CLI, AddressingMode::IMP),
-    (Operation::EOR, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::IMP),
-    (Operation::SRE, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::ABX),
-    (Operation::EOR, AddressingMode::ABX),
-    (Operation::LSR, AddressingMode::ABX),
-    (Operation::SRE, AddressingMode::ABX),
-    (Operation::RTS, AddressingMode::IMP),
-    (Operation::ADC, AddressingMode::IZX),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::RRA, AddressingMode::IZX),
-    (Operation::NOP, AddressingMode::AZP),
-    (Operation::ADC, AddressingMode::AZP),
-    (Operation::ROR, AddressingMode::AZP),
-    (Operation::RRA, AddressingMode::AZP),
-    (Operation::PLA, AddressingMode::IMP),
-    (Operation::ADC, AddressingMode::IMM),
-    (Operation::ROR, AddressingMode::IMP),
-    (Operation::ARR, AddressingMode::IMM),
-    (Operation::JMP, AddressingMode::IND),
-    (Operation::ADC, AddressingMode::ABS),
-    (Operation::ROR, AddressingMode::ABS),
-    (Operation::RRA, AddressingMode::ABS),
-    (Operation::BVS, AddressingMode::REL),
-    (Operation::ADC, AddressingMode::IZY),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::RRA, AddressingMode::IZY),
-    (Operation::NOP, AddressingMode::ZPX),
-    (Operation::ADC, AddressingMode::ZPX),
-    (Operation::ROR, AddressingMode::ZPX),
-    (Operation::RRA, AddressingMode::ZPX),
-    (Operation::SEI, AddressingMode::IMP),
-    (Operation::ADC, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::IMP),
-    (Operation::RRA, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::ABX),
-    (Operation::ADC, AddressingMode::ABX),
-    (Operation::ROR, AddressingMode::ABX),
-    (Operation::RRA, AddressingMode::ABX),
-    (Operation::NOP, AddressingMode::IMM),
-    (Operation::STA, AddressingMode::IZX),
-    (Operation::NOP, AddressingMode::IMM),
-    (Operation::SAX, AddressingMode::IZX),
-    (Operation::STY, AddressingMode::AZP),
-    (Operation::STA, AddressingMode::AZP),
-    (Operation::STX, AddressingMode::AZP),
-    (Operation::SAX, AddressingMode::AZP),
-    (Operation::DEY, AddressingMode::IMP),
-    (Operation::NOP, AddressingMode::IMM),
-    (Operation::TXA, AddressingMode::IMP),
-    (Operation::XAA, AddressingMode::IMM),
-    (Operation::STY, AddressingMode::ABS),
-    (Operation::STA, AddressingMode::ABS),
-    (Operation::STX, AddressingMode::ABS),
-    (Operation::SAX, AddressingMode::ABS),
-    (Operation::BCC, AddressingMode::REL),
-    (Operation::STA, AddressingMode::IZY),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::SHA, AddressingMode::IZY),
-    (Operation::STY, AddressingMode::ZPX),
-    (Operation::STA, AddressingMode::ZPX),
-    (Operation::STX, AddressingMode::ZPY),
-    (Operation::SAX, AddressingMode::ZPY),
-    (Operation::TYA, AddressingMode::IMP),
-    (Operation::STA, AddressingMode::ABY),
-    (Operation::TXS, AddressingMode::IMP),
-    (Operation::TAS, AddressingMode::ABY),
-    (Operation::SHY, AddressingMode::ABX),
-    (Operation::STA, AddressingMode::ABX),
-    (Operation::SHX, AddressingMode::ABY),
-    (Operation::SHA, AddressingMode::ABY),
-    (Operation::LDY, AddressingMode::IMM),
-    (Operation::LDA, AddressingMode::IZX),
-    (Operation::LDX, AddressingMode::IMM),
-    (Operation::LAX, AddressingMode::IZX),
-    (Operation::LDY, AddressingMode::AZP),
-    (Operation::LDA, AddressingMode::AZP),
-    (Operation::LDX, AddressingMode::AZP),
-    (Operation::LAX, AddressingMode::AZP),
-    (Operation::TAY, AddressingMode::IMP),
-    (Operation::LDA, AddressingMode::IMM),
-    (Operation::TAX, AddressingMode::IMP),
-    (Operation::LAX, AddressingMode::IMM),
-    (Operation::LDY, AddressingMode::ABS),
-    (Operation::LDA, AddressingMode::ABS),
-    (Operation::LDX, AddressingMode::ABS),
-    (Operation::LAX, AddressingMode::ABS),
-    (Operation::BCS, AddressingMode::REL),
-    (Operation::LDA, AddressingMode::IZY),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::LAX, AddressingMode::IZY),
-    (Operation::LDY, AddressingMode::ZPX),
-    (Operation::LDA, AddressingMode::ZPX),
-    (Operation::LDX, AddressingMode::ZPY),
-    (Operation::LAX, AddressingMode::ZPY),
-    (Operation::CLV, AddressingMode::IMP),
-    (Operation::LDA, AddressingMode::ABY),
-    (Operation::TSX, AddressingMode::IMP),
-    (Operation::LAS, AddressingMode::ABY),
-    (Operation::LDY, AddressingMode::ABX),
-    (Operation::LDA, AddressingMode::ABX),
-    (Operation::LDX, AddressingMode::ABY),
-    (Operation::LAX, AddressingMode::ABY),
-    (Operation::CPY, AddressingMode::IMM),
-    (Operation::CMP, AddressingMode::IZX),
-    (Operation::NOP, AddressingMode::IMM),
-    (Operation::DCP, AddressingMode::IZX),
-    (Operation::CPY, AddressingMode::AZP),
-    (Operation::CMP, AddressingMode::AZP),
-    (Operation::DEC, AddressingMode::AZP),
-    (Operation::DCP, AddressingMode::AZP),
-    (Operation::INY, AddressingMode::IMP),
-    (Operation::CMP, AddressingMode::IMM),
-    (Operation::DEX, AddressingMode::IMP),
-    (Operation::SBX, AddressingMode::IMM),
-    (Operation::CPY, AddressingMode::ABS),
-    (Operation::CMP, AddressingMode::ABS),
-    (Operation::DEC, AddressingMode::ABS),
-    (Operation::DCP, AddressingMode::ABS),
-    (Operation::BNE, AddressingMode::REL),
-    (Operation::CMP, AddressingMode::IZY),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::DCP, AddressingMode::IZY),
-    (Operation::NOP, AddressingMode::ZPX),
-    (Operation::CMP, AddressingMode::ZPX),
-    (Operation::DEC, AddressingMode::ZPX),
-    (Operation::DCP, AddressingMode::ZPX),
-    (Operation::CLD, AddressingMode::IMP),
-    (Operation::CMP, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::IMP),
-    (Operation::DCP, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::ABX),
-    (Operation::CMP, AddressingMode::ABX),
-    (Operation::DEC, AddressingMode::ABX),
-    (Operation::DCP, AddressingMode::ABX),
-    (Operation::CPX, AddressingMode::IMM),
-    (Operation::SBC, AddressingMode::IZX),
-    (Operation::NOP, AddressingMode::IMM),
-    (Operation::ISC, AddressingMode::IZX),
-    (Operation::CPX, AddressingMode::AZP),
-    (Operation::SBC, AddressingMode::AZP),
-    (Operation::INC, AddressingMode::AZP),
-    (Operation::ISC, AddressingMode::AZP),
-    (Operation::INX, AddressingMode::IMP),
-    (Operation::SBC, AddressingMode::IMM),
-    (Operation::NOP, AddressingMode::IMP),
-    (Operation::SBC, AddressingMode::IMM),
-    (Operation::CPX, AddressingMode::ABS),
-    (Operation::SBC, AddressingMode::ABS),
-    (Operation::INC, AddressingMode::ABS),
-    (Operation::ISC, AddressingMode::ABS),
-    (Operation::BEQ, AddressingMode::REL),
-    (Operation::SBC, AddressingMode::IZY),
-    (Operation::KIL, AddressingMode::IMP),
-    (Operation::ISC, AddressingMode::IZY),
-    (Operation::NOP, AddressingMode::ZPX),
-    (Operation::SBC, AddressingMode::ZPX),
-    (Operation::INC, AddressingMode::ZPX),
-    (Operation::ISC, AddressingMode::ZPX),
-    (Operation::SED, AddressingMode::IMP),
-    (Operation::SBC, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::IMP),
-    (Operation::ISC, AddressingMode::ABY),
-    (Operation::NOP, AddressingMode::ABX),
-    (Operation::SBC, AddressingMode::ABX),
-    (Operation::INC, AddressingMode::ABX),
-    (Operation::ISC, AddressingMode::ABX),
+const GRID: [(Operation, AddressingMode, OpCat); 256] = [
+    (Operation::BRK, AddressingMode::IMP, OpCat::Break), // BRK impl
+    (Operation::ORA, AddressingMode::IZX, OpCat::Read),  // ORA X,ind
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::SLO, AddressingMode::IZX, OpCat::RMW),   // SLO X,ind
+    (Operation::NOP, AddressingMode::AZP, OpCat::Read),  // NOP zpg
+    (Operation::ORA, AddressingMode::AZP, OpCat::Read),  // ORA zpg
+    (Operation::ASL, AddressingMode::AZP, OpCat::RMW),   // ASL zpg
+    (Operation::SLO, AddressingMode::AZP, OpCat::RMW),   // SLO zpg
+    (Operation::PHP, AddressingMode::IMP, OpCat::Push),  // PHP impl
+    (Operation::ORA, AddressingMode::IMM, OpCat::Read),  // ORA #
+    (Operation::ASL, AddressingMode::IMP, OpCat::Misc),  // ASL A
+    (Operation::ANC, AddressingMode::IMM, OpCat::Read),  // ANC #
+    (Operation::NOP, AddressingMode::ABS, OpCat::Read),  // NOP abs
+    (Operation::ORA, AddressingMode::ABS, OpCat::Read),  // ORA abs
+    (Operation::ASL, AddressingMode::ABS, OpCat::RMW),   // ASL abs
+    (Operation::SLO, AddressingMode::ABS, OpCat::RMW),   // SLO abs
+    (Operation::BPL, AddressingMode::REL, OpCat::Branch), // BPL rel
+    (Operation::ORA, AddressingMode::IZY, OpCat::Read),  // ORA ind,Y
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::SLO, AddressingMode::IZY, OpCat::RMW),   // SLO ind,Y
+    (Operation::NOP, AddressingMode::ZPX, OpCat::Read),  // NOP zpg,X
+    (Operation::ORA, AddressingMode::ZPX, OpCat::Read),  // ORA zpg,X
+    (Operation::ASL, AddressingMode::ZPX, OpCat::RMW),   // ASL zpg,X
+    (Operation::SLO, AddressingMode::ZPX, OpCat::RMW),   // SLO zpg,X
+    (Operation::CLC, AddressingMode::IMP, OpCat::Misc),  // CLC impl
+    (Operation::ORA, AddressingMode::ABY, OpCat::Read),  // ORA abs,Y
+    (Operation::NOP, AddressingMode::IMP, OpCat::Misc),  // NOP impl
+    (Operation::SLO, AddressingMode::ABY, OpCat::RMW),   // SLO abs,Y
+    (Operation::NOP, AddressingMode::ABX, OpCat::Read),  // NOP abs,X
+    (Operation::ORA, AddressingMode::ABX, OpCat::Read),  // ORA abs,X
+    (Operation::ASL, AddressingMode::ABX, OpCat::RMW),   // ASL abs,X
+    (Operation::SLO, AddressingMode::ABX, OpCat::RMW),   // SLO abs,X
+    (Operation::JSR, AddressingMode::ABS, OpCat::Call),  // JSR abs
+    (Operation::AND, AddressingMode::IZX, OpCat::Read),  // AND X,ind
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::RLA, AddressingMode::IZX, OpCat::RMW),   // RLA X,ind
+    (Operation::BIT, AddressingMode::AZP, OpCat::Read),  // BIT zpg
+    (Operation::AND, AddressingMode::AZP, OpCat::Read),  // AND zpg
+    (Operation::ROL, AddressingMode::AZP, OpCat::RMW),   // ROL zpg
+    (Operation::RLA, AddressingMode::AZP, OpCat::RMW),   // RLA zpg
+    (Operation::PLP, AddressingMode::IMP, OpCat::Pop),   // PLP impl
+    (Operation::AND, AddressingMode::IMM, OpCat::Read),  // AND #
+    (Operation::ROL, AddressingMode::IMP, OpCat::Misc),  // ROL A
+    (Operation::ANC, AddressingMode::IMM, OpCat::Read),  // ANC #
+    (Operation::BIT, AddressingMode::ABS, OpCat::Read),  // BIT abs
+    (Operation::AND, AddressingMode::ABS, OpCat::Read),  // AND abs
+    (Operation::ROL, AddressingMode::ABS, OpCat::RMW),   // ROL abs
+    (Operation::RLA, AddressingMode::ABS, OpCat::RMW),   // RLA abs
+    (Operation::BMI, AddressingMode::REL, OpCat::Branch), // BMI rel
+    (Operation::AND, AddressingMode::IZY, OpCat::Read),  // AND ind,Y
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::RLA, AddressingMode::IZY, OpCat::RMW),   // RLA ind,Y
+    (Operation::NOP, AddressingMode::ZPX, OpCat::Read),  // NOP zpg,X
+    (Operation::AND, AddressingMode::ZPX, OpCat::Read),  // AND zpg,X
+    (Operation::ROL, AddressingMode::ZPX, OpCat::RMW),   // ROL zpg,X
+    (Operation::RLA, AddressingMode::ZPX, OpCat::RMW),   // RLA zpg,X
+    (Operation::SEC, AddressingMode::IMP, OpCat::Misc),  // SEC impl
+    (Operation::AND, AddressingMode::ABY, OpCat::Read),  // AND abs,Y
+    (Operation::NOP, AddressingMode::IMP, OpCat::Misc),  // NOP impl
+    (Operation::RLA, AddressingMode::ABY, OpCat::RMW),   // RLA abs,Y
+    (Operation::NOP, AddressingMode::ABX, OpCat::Read),  // NOP abs,X
+    (Operation::AND, AddressingMode::ABX, OpCat::Read),  // AND abs,X
+    (Operation::ROL, AddressingMode::ABX, OpCat::RMW),   // ROL abs,X
+    (Operation::RLA, AddressingMode::ABX, OpCat::RMW),   // RLA abs,X
+    (Operation::RTI, AddressingMode::IMP, OpCat::RTI),   // RTI impl
+    (Operation::EOR, AddressingMode::IZX, OpCat::Read),  // EOR X,ind
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::SRE, AddressingMode::IZX, OpCat::RMW),   // SRE X,ind
+    (Operation::NOP, AddressingMode::AZP, OpCat::Read),  // NOP zpg
+    (Operation::EOR, AddressingMode::AZP, OpCat::Read),  // EOR zpg
+    (Operation::LSR, AddressingMode::AZP, OpCat::RMW),   // LSR zpg
+    (Operation::SRE, AddressingMode::AZP, OpCat::RMW),   // SRE zpg
+    (Operation::PHA, AddressingMode::IMP, OpCat::Push),  // PHA impl
+    (Operation::EOR, AddressingMode::IMM, OpCat::Read),  // EOR #
+    (Operation::LSR, AddressingMode::IMP, OpCat::Misc),  //_ LSR A
+    (Operation::ALR, AddressingMode::IMM, OpCat::Misc),  //_ ALR #
+    (Operation::JMP, AddressingMode::ABS, OpCat::Branch), // JMP abs
+    (Operation::EOR, AddressingMode::ABS, OpCat::Read),  // EOR abs
+    (Operation::LSR, AddressingMode::ABS, OpCat::RMW),   // LSR abs
+    (Operation::SRE, AddressingMode::ABS, OpCat::RMW),   // SRE abs
+    (Operation::BVC, AddressingMode::REL, OpCat::Branch), // BVC rel
+    (Operation::EOR, AddressingMode::IZY, OpCat::Read),  // EOR ind,Y
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::SRE, AddressingMode::IZY, OpCat::RMW),   // SRE ind,Y
+    (Operation::NOP, AddressingMode::ZPX, OpCat::Read),  // NOP zpg,X
+    (Operation::EOR, AddressingMode::ZPX, OpCat::Read),  // EOR zpg,X
+    (Operation::LSR, AddressingMode::ZPX, OpCat::RMW),   // LSR zpg,X
+    (Operation::SRE, AddressingMode::ZPX, OpCat::RMW),   // SRE zpg,X
+    (Operation::CLI, AddressingMode::IMP, OpCat::Misc),  // CLI impl
+    (Operation::EOR, AddressingMode::ABY, OpCat::Read),  // EOR abs,Y
+    (Operation::NOP, AddressingMode::IMP, OpCat::Misc),  // NOP impl
+    (Operation::SRE, AddressingMode::ABY, OpCat::RMW),   // SRE abs,Y
+    (Operation::NOP, AddressingMode::ABX, OpCat::Read),  // NOP abs,X
+    (Operation::EOR, AddressingMode::ABX, OpCat::Read),  // EOR abs,X
+    (Operation::LSR, AddressingMode::ABX, OpCat::RMW),   // LSR abs,X
+    (Operation::SRE, AddressingMode::ABX, OpCat::RMW),   // SRE abs,X
+    (Operation::RTS, AddressingMode::IMP, OpCat::Return), // RTS impl
+    (Operation::ADC, AddressingMode::IZX, OpCat::Read),  // ADC X,ind
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::RRA, AddressingMode::IZX, OpCat::RMW),   // RRA X,ind
+    (Operation::NOP, AddressingMode::AZP, OpCat::Read),  // NOP zpg
+    (Operation::ADC, AddressingMode::AZP, OpCat::Read),  // ADC zpg
+    (Operation::ROR, AddressingMode::AZP, OpCat::RMW),   // ROR zpg
+    (Operation::RRA, AddressingMode::AZP, OpCat::RMW),   // RRA zpg
+    (Operation::PLA, AddressingMode::IMP, OpCat::Pop),   // PLA impl
+    (Operation::ADC, AddressingMode::IMM, OpCat::Read),  // ADC #
+    (Operation::ROR, AddressingMode::IMP, OpCat::Misc),  // ROR A
+    (Operation::ARR, AddressingMode::IMM, OpCat::Read),  // ARR #
+    (Operation::JMP, AddressingMode::IND, OpCat::Branch), // JMP ind
+    (Operation::ADC, AddressingMode::ABS, OpCat::Read),  // ADC abs
+    (Operation::ROR, AddressingMode::ABS, OpCat::RMW),   // ROR abs
+    (Operation::RRA, AddressingMode::ABS, OpCat::RMW),   // RRA abs
+    (Operation::BVS, AddressingMode::REL, OpCat::Branch), // BVS rel
+    (Operation::ADC, AddressingMode::IZY, OpCat::Read),  // ADC ind,Y
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::RRA, AddressingMode::IZY, OpCat::RMW),   // RRA ind,Y
+    (Operation::NOP, AddressingMode::ZPX, OpCat::Read),  // NOP zpg,X
+    (Operation::ADC, AddressingMode::ZPX, OpCat::Read),  // ADC zpg,X
+    (Operation::ROR, AddressingMode::ZPX, OpCat::RMW),   // ROR zpg,X
+    (Operation::RRA, AddressingMode::ZPX, OpCat::RMW),   // RRA zpg,X
+    (Operation::SEI, AddressingMode::IMP, OpCat::Misc),  // SEI impl
+    (Operation::ADC, AddressingMode::ABY, OpCat::Read),  // ADC abs,Y
+    (Operation::NOP, AddressingMode::IMP, OpCat::Misc),  // NOP impl
+    (Operation::RRA, AddressingMode::ABY, OpCat::RMW),   // RRA abs,Y
+    (Operation::NOP, AddressingMode::ABX, OpCat::Read),  // NOP abs,X
+    (Operation::ADC, AddressingMode::ABX, OpCat::Read),  // ADC abs,X
+    (Operation::ROR, AddressingMode::ABX, OpCat::RMW),   // ROR abs,X
+    (Operation::RRA, AddressingMode::ABX, OpCat::RMW),   // RRA abs,X
+    (Operation::NOP, AddressingMode::IMM, OpCat::Read),  // NOP #
+    (Operation::STA, AddressingMode::IZX, OpCat::Write), // STA X,ind
+    (Operation::NOP, AddressingMode::IMM, OpCat::Read),  // NOP #
+    (Operation::SAX, AddressingMode::IZX, OpCat::Write), // SAX X,ind
+    (Operation::STY, AddressingMode::AZP, OpCat::Write), // STY zpg
+    (Operation::STA, AddressingMode::AZP, OpCat::Write), // STA zpg
+    (Operation::STX, AddressingMode::AZP, OpCat::Write), // STX zpg
+    (Operation::SAX, AddressingMode::AZP, OpCat::Write), // SAX zpg
+    (Operation::DEY, AddressingMode::IMP, OpCat::Misc),  // DEY impl
+    (Operation::NOP, AddressingMode::IMM, OpCat::Read),  // NOP #
+    (Operation::TXA, AddressingMode::IMP, OpCat::Misc),  // TXA impl
+    (Operation::XAA, AddressingMode::IMM, OpCat::Read),  // ANE #
+    (Operation::STY, AddressingMode::ABS, OpCat::Write), // STY abs
+    (Operation::STA, AddressingMode::ABS, OpCat::Write), // STA abs
+    (Operation::STX, AddressingMode::ABS, OpCat::Write), // STX abs
+    (Operation::SAX, AddressingMode::ABS, OpCat::Write), // SAX abs
+    (Operation::BCC, AddressingMode::REL, OpCat::Branch), // BCC rel
+    (Operation::STA, AddressingMode::IZY, OpCat::Write), // STA ind,Y
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::SHA, AddressingMode::IZY, OpCat::Write), // SHA ind,Y
+    (Operation::STY, AddressingMode::ZPX, OpCat::Write), // STY zpg,X
+    (Operation::STA, AddressingMode::ZPX, OpCat::Write), // STA zpg,X
+    (Operation::STX, AddressingMode::ZPY, OpCat::Write), // STX zpg,Y
+    (Operation::SAX, AddressingMode::ZPY, OpCat::Write), // SAX zpg,Y
+    (Operation::TYA, AddressingMode::IMP, OpCat::Misc),  // TYA impl
+    (Operation::STA, AddressingMode::ABY, OpCat::Write), // STA abs,Y
+    (Operation::TXS, AddressingMode::IMP, OpCat::Misc),  // TXS impl
+    (Operation::TAS, AddressingMode::ABY, OpCat::Write), // TAS abs,Y
+    (Operation::SHY, AddressingMode::ABX, OpCat::Write), // SHY abs,X
+    (Operation::STA, AddressingMode::ABX, OpCat::Write), // STA abs,X
+    (Operation::SHX, AddressingMode::ABY, OpCat::Write), // SHX abs,Y
+    (Operation::SHA, AddressingMode::ABY, OpCat::Write), // SHA abs,Y
+    (Operation::LDY, AddressingMode::IMM, OpCat::Read),  // LDY #
+    (Operation::LDA, AddressingMode::IZX, OpCat::Read),  // LDA X,ind
+    (Operation::LDX, AddressingMode::IMM, OpCat::Read),  // LDX #
+    (Operation::LAX, AddressingMode::IZX, OpCat::Read),  // LAX X,ind
+    (Operation::LDY, AddressingMode::AZP, OpCat::Read),  // LDY zpg
+    (Operation::LDA, AddressingMode::AZP, OpCat::Read),  // LDA zpg
+    (Operation::LDX, AddressingMode::AZP, OpCat::Read),  // LDX zpg
+    (Operation::LAX, AddressingMode::AZP, OpCat::Read),  // LAX zpg
+    (Operation::TAY, AddressingMode::IMP, OpCat::Misc),  // TAY impl
+    (Operation::LDA, AddressingMode::IMM, OpCat::Read),  // LDA #
+    (Operation::TAX, AddressingMode::IMP, OpCat::Misc),  // TAX impl
+    (Operation::LAX, AddressingMode::IMM, OpCat::Read),  // LXA #
+    (Operation::LDY, AddressingMode::ABS, OpCat::Read),  // LDY abs
+    (Operation::LDA, AddressingMode::ABS, OpCat::Read),  // LDA abs
+    (Operation::LDX, AddressingMode::ABS, OpCat::Read),  // LDX abs
+    (Operation::LAX, AddressingMode::ABS, OpCat::Read),  // LAX abs
+    (Operation::BCS, AddressingMode::REL, OpCat::Branch), // BCS rel
+    (Operation::LDA, AddressingMode::IZY, OpCat::Read),  // LDA ind,Y
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::LAX, AddressingMode::IZY, OpCat::Read),  // LAX ind,Y
+    (Operation::LDY, AddressingMode::ZPX, OpCat::Read),  // LDY zpg,X
+    (Operation::LDA, AddressingMode::ZPX, OpCat::Read),  // LDA zpg,X
+    (Operation::LDX, AddressingMode::ZPY, OpCat::Read),  // LDX zpg,Y
+    (Operation::LAX, AddressingMode::ZPY, OpCat::Read),  // LAX zpg,Y
+    (Operation::CLV, AddressingMode::IMP, OpCat::Misc),  // CLV impl
+    (Operation::LDA, AddressingMode::ABY, OpCat::Read),  // LDA abs,Y
+    (Operation::TSX, AddressingMode::IMP, OpCat::Misc),  // TSX impl
+    (Operation::LAS, AddressingMode::ABY, OpCat::Read),  // LAS abs,Y
+    (Operation::LDY, AddressingMode::ABX, OpCat::Read),  // LDY abs,X
+    (Operation::LDA, AddressingMode::ABX, OpCat::Read),  // LDA abs,X
+    (Operation::LDX, AddressingMode::ABY, OpCat::Read),  // LDX abs,Y
+    (Operation::LAX, AddressingMode::ABY, OpCat::Read),  // LAX abs,Y
+    (Operation::CPY, AddressingMode::IMM, OpCat::Read),  // CPY #
+    (Operation::CMP, AddressingMode::IZX, OpCat::Read),  // CMP X,ind
+    (Operation::NOP, AddressingMode::IMM, OpCat::Read),  // NOP #
+    (Operation::DCP, AddressingMode::IZX, OpCat::RMW),   // DCP X,ind
+    (Operation::CPY, AddressingMode::AZP, OpCat::Read),  // CPY zpg
+    (Operation::CMP, AddressingMode::AZP, OpCat::Read),  // CMP zpg
+    (Operation::DEC, AddressingMode::AZP, OpCat::RMW),   // DEC zpg
+    (Operation::DCP, AddressingMode::AZP, OpCat::RMW),   // DCP zpg
+    (Operation::INY, AddressingMode::IMP, OpCat::Misc),  // INY impl
+    (Operation::CMP, AddressingMode::IMM, OpCat::Read),  // CMP #
+    (Operation::DEX, AddressingMode::IMP, OpCat::Misc),  // DEX impl
+    (Operation::SBX, AddressingMode::IMM, OpCat::Read),  // SBX #
+    (Operation::CPY, AddressingMode::ABS, OpCat::Read),  // CPY abs
+    (Operation::CMP, AddressingMode::ABS, OpCat::Read),  // CMP abs
+    (Operation::DEC, AddressingMode::ABS, OpCat::RMW),   // DEC abs
+    (Operation::DCP, AddressingMode::ABS, OpCat::RMW),   // DCP abs
+    (Operation::BNE, AddressingMode::REL, OpCat::Branch), // BNE rel
+    (Operation::CMP, AddressingMode::IZY, OpCat::Read),  // CMP ind,Y
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::DCP, AddressingMode::IZY, OpCat::RMW),   // DCP ind,Y
+    (Operation::NOP, AddressingMode::ZPX, OpCat::Read),  // NOP zpg,X
+    (Operation::CMP, AddressingMode::ZPX, OpCat::Read),  // CMP zpg,X
+    (Operation::DEC, AddressingMode::ZPX, OpCat::RMW),   // DEC zpg,X
+    (Operation::DCP, AddressingMode::ZPX, OpCat::RMW),   // DCP zpg,X
+    (Operation::CLD, AddressingMode::IMP, OpCat::Misc),  // CLD impl
+    (Operation::CMP, AddressingMode::ABY, OpCat::Read),  // CMP abs,Y
+    (Operation::NOP, AddressingMode::IMP, OpCat::Misc),  // NOP impl
+    (Operation::DCP, AddressingMode::ABY, OpCat::RMW),   // DCP abs,Y
+    (Operation::NOP, AddressingMode::ABX, OpCat::Read),  // NOP abs,X
+    (Operation::CMP, AddressingMode::ABX, OpCat::Read),  // CMP abs,X
+    (Operation::DEC, AddressingMode::ABX, OpCat::RMW),   // DEC abs,X
+    (Operation::DCP, AddressingMode::ABX, OpCat::RMW),   // DCP abs,X
+    (Operation::CPX, AddressingMode::IMM, OpCat::Read),  // CPX #
+    (Operation::SBC, AddressingMode::IZX, OpCat::Read),  // SBC X,ind
+    (Operation::NOP, AddressingMode::IMM, OpCat::Read),  // NOP #
+    (Operation::ISC, AddressingMode::IZX, OpCat::RMW),   // ISC X,ind
+    (Operation::CPX, AddressingMode::AZP, OpCat::Read),  // CPX zpg
+    (Operation::SBC, AddressingMode::AZP, OpCat::Read),  // SBC zpg
+    (Operation::INC, AddressingMode::AZP, OpCat::RMW),   // INC zpg
+    (Operation::ISC, AddressingMode::AZP, OpCat::RMW),   // ISC zpg
+    (Operation::INX, AddressingMode::IMP, OpCat::Misc),  // INX impl
+    (Operation::SBC, AddressingMode::IMM, OpCat::Read),  // SBC #
+    (Operation::NOP, AddressingMode::IMP, OpCat::Misc),  // NOP impl
+    (Operation::SBC, AddressingMode::IMM, OpCat::Read),  // USBC #
+    (Operation::CPX, AddressingMode::ABS, OpCat::Read),  // CPX abs
+    (Operation::SBC, AddressingMode::ABS, OpCat::Read),  // SBC abs
+    (Operation::INC, AddressingMode::ABS, OpCat::RMW),   // INC abs
+    (Operation::ISC, AddressingMode::ABS, OpCat::RMW),   // ISC abs
+    (Operation::BEQ, AddressingMode::REL, OpCat::Branch), // BEQ rel
+    (Operation::SBC, AddressingMode::IZY, OpCat::Read),  // SBC ind,Y
+    (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
+    (Operation::ISC, AddressingMode::IZY, OpCat::RMW),   // ISC ind,Y
+    (Operation::NOP, AddressingMode::ZPX, OpCat::Read),  // NOP zpg,X
+    (Operation::SBC, AddressingMode::ZPX, OpCat::Read),  // SBC zpg,X
+    (Operation::INC, AddressingMode::ZPX, OpCat::RMW),   // INC zpg,X
+    (Operation::ISC, AddressingMode::ZPX, OpCat::RMW),   // ISC zpg,X
+    (Operation::SED, AddressingMode::IMP, OpCat::Misc),  // SED impl
+    (Operation::SBC, AddressingMode::ABY, OpCat::Read),  // SBC abs,Y
+    (Operation::NOP, AddressingMode::IMP, OpCat::Misc),  // NOP impl
+    (Operation::ISC, AddressingMode::ABY, OpCat::RMW),   // ISC abs,Y
+    (Operation::NOP, AddressingMode::ABX, OpCat::Read),  // NOP abs,X
+    (Operation::SBC, AddressingMode::ABX, OpCat::Read),  // SBC abs,X
+    (Operation::INC, AddressingMode::ABX, OpCat::RMW),   // INC abs,X
+    (Operation::ISC, AddressingMode::ABX, OpCat::RMW),   // ISC abs,X
 ];
 
 pub fn build_opcode_table() -> HashMap<(Operation, AddressingMode), u8> {
     GRID.into_iter()
         .enumerate()
-        .map(|(a, b)| (b, a as u8))
+        .map(|(i, (o, a, _))| ((o, a), i as u8))
         .collect()
 }

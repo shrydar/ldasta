@@ -1,6 +1,7 @@
+use crate::SymbolTable;
 use crate::assembler::{Assembler, preprocess_and_parse};
+use crate::opcodes::{AddressingMode, OpCat};
 use crate::utils::DataChunk;
-use crate::{Address, SymbolTable};
 
 struct Mem {
     data: [u8; 65536],
@@ -18,10 +19,28 @@ impl Mem {
 
 struct CPU {
     st: usize,
-    pc: Address, // program counter
-    db: u8,      // data bus
-    ab: Address, //address bus
-    wa: bool,    // write assert
+    pc: u16,  // program counter
+    db: u8,   // data bus
+    ab: u16,  //address bus
+    wa: bool, // write assert
+    x: u8,
+    y: u8,
+    p: u8,
+    s: u8,
+
+    latch: u8,
+    ptr: u16,
+    mcpc: usize,
+}
+fn qm(ptr: u16, x: u8) -> u16 {
+    let x = x as u16;
+    (ptr & 0xff00) | ((ptr + x) & 0x00ff)
+}
+fn m(hi: u8, lo: u8) -> u16 {
+    ((hi as u16) << 8) | (lo as u16)
+}
+fn qs(ptr: u16, x: u8) -> u16 {
+    ptr.wrapping_add(x as i8 as i16 as u16)
 }
 impl CPU {
     fn new() -> CPU {
@@ -33,23 +52,18 @@ impl CPU {
             wa: false,
         }
     }
-    fn step(&mut self) {
-        match self.st {
-            0 => { // we just fetched an instruction.
-                self.st = 1;
-                self.wa = false
-            }
-            _ => panic!("unreachable"),
-        }
-    }
-    fn jmp(&mut self, address: Address) {
+    fn jmp(&mut self, address: u16) {
         self.pc = address;
         self.st = 0;
         self.db = 0;
         self.ab = address;
         self.wa = false;
     }
+    fn operation(&mut self) -> u8 {
+        0
+    }
 }
+include!(concat!(env!("OUT_DIR"), "/state_machine_steps.rs"));
 
 struct Emu {
     mem: Mem,
@@ -65,7 +79,7 @@ impl Emu {
     fn load(&mut self, chunk: &DataChunk) {
         self.mem.load(chunk);
     }
-    fn jmp(&mut self, address: Address) {
+    fn jmp(&mut self, address: u16) {
         self.cpu.jmp(address);
     }
     fn step(&mut self) {
@@ -80,11 +94,15 @@ impl Emu {
     }
 }
 
+include!(concat!(env!("OUT_DIR"), "/state_machine.rs"));
+
 #[test]
 fn test_emu() {
     let src = "lda#0\n   rts\n";
     let st = SymbolTable::new();
-    let sa: Address = 0x0800;
+    let sa: u16 = 0x0800;
+    let foo = state_machine();
+    dbg!(foo);
 
     let ai = preprocess_and_parse(src, &st);
     let assembled = Assembler::new().with_values(&st).assemble(sa, &ai);

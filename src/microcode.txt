@@ -1,207 +1,208 @@
-    1  PC          R  pc+=1; decode();
+    1  pc           R  pc+=1; decode();
 AddressingMode::IMP
   OpCat::Break
-    2  PC          R  pc+=1; db=(pc>>8)&0xFF;
-    3  0x100+s     W  db=pc&0xff; s-=1;
-    4  0x100+s     W  db=p|0x30;  s-=1;
-    5  0x100+s     W  p=p|0x0C;
-    6  0xFFFE      R  latch=db;
-    7  0xFFFF      R  pc=(db<<8)|latch; end();
+    2  pc           R  pc+=1; db=(pc>>8) as u8;
+    3  0x100+s      W  db=pc as u8; s-=1;
+    4  0x100+s      W  db=p|0x30; s-=1;
+    5  0x100+s      W  p=p|0x0C;
+    6  0xFFFE       R  latch=db;
+    7  0xFFFF       R  pc=m(db,latch); end();
 
   OpCat::RTI
-    2  PC          R  ;
-    3  0x100+s     R  s+=1;
-    4  0x100+s     R  p=db; s+=1;
-    5  0x100+s     R  latch=db; s+=1;
-    6  0x100+s     R  pc=(db<<8)|latch; end();
+    2  pc           R  ;
+    3  0x100+s      R  s+=1;
+    4  0x100+s      R  p=db; s+=1;
+    5  0x100+s      R  latch=db; s+=1;
+    6  0x100+s      R  pc=m(db,latch); end();
 
   OpCat::Return
-    2  PC          R  ;
-    3  0x100+s     R  s+=1;
-    4  0x100+s     R  s+=1; latch=db;
-    5  0x100+s     R  pc=(db<<8)|latch;
-    6  PC          R  pc+=1; end();
+    2  pc           R  ;
+    3  0x100+s      R  s+=1;
+    4  0x100+s      R  s+=1; latch=db;
+    5  0x100+s      R  pc=m(db,latch);
+    6  pc           R  pc+=1; end();
 
   OpCat::Push
-    2  PC          R  db=operation();
-    3  0x100+s     W  s-=1; end();
+    2  pc           R  db=operation();
+    3  0x100+s      W  s-=1; end();
 
   OpCat::Pop
-    2  PC          R  ;
-    3  0x100+s     R  s+=1;
-    4  0x100+s     R  operation(); end();
+    2  pc           R  ;
+    3  0x100+s      R  s+=1;
+    4  0x100+s      R  operation(); end();
 
   OpCat::Misc
-    2  PC          R  operation(); end();
+    2  pc           R  operation(); end();
 
 AddressingMode::IMM
   OpCat::Read
-    2  PC          R  pc+=1; operation(); end();
+    2  pc           R  pc+=1; operation(); end();
 
 AddressingMode::ABS
   OpCat::Branch
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc=(db<<8)|latch; end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc=m(db,latch); end();
 
   OpCat::Call
-    2  PC          R  pc+=1; latch=db;
-    3  0x100+s     R  db=(pc>>8)&0xFF;;
-    4  0x100+s     W  s-=1; db=pc&0xff;
-    5  0x100+s     W  s-=1;
-    6  PC          R  pc=(db<<8)|latch; end();
+    2  pc           R  pc+=1; latch=db;
+    3  0x100+s      R  db=(pc>>8) as u8;
+    4  0x100+s      W  s-=1; db=pc as u8;
+    5  0x100+s      W  s-=1;
+    6  pc           R  pc=m(db,latch); end();
 
   OpCat::Read
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(latch<<8)|db
-    4  ptr         R  operation(); end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(latch,db);
+    4  ptr          R  operation(); end();
 
   OpCat::RMW
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(latch<<8)|db;
-    4  ptr         R  read from effective address
-    5  ptr         W  db=operation();
-    6  ptr         W  end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(latch,db);
+    4  ptr          R  ;
+    5  ptr          W  db=operation();
+    6  ptr          W  end();
 
   OpCat::Write
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(latch<<8)|db; db=operation();
-    4  ptr         W  end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(latch,db); db=operation();
+    4  ptr          W  end();
 
 AddressingMode::AZP
   OpCat::Read
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  operation(); end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  operation(); end();
 
   OpCat::RMW
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  ;
-    4  ptr         W  db=operation();
-    5  ptr         W  end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  ;
+    4  ptr          W  db=operation();
+    5  ptr          W  end();
 
   OpCat::Write
-    2  PC          R  pc+=1; ptr=db; db=operation();
-    3  ptr         W  end();
+    2  pc           R  pc+=1; ptr=db; db=operation();
+    3  ptr          W  end();
 
 AddressingMode::ZPX
   OpCat::Read
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  ;
-    4  q(ptr,X)    R  operation(); end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  ;
+    4  qm(ptr,x)    R  operation(); end();
 
   OpCat::RMW
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  read from address, add index register X to it
-    4  q(ptr,X)    R  read from effective address
-    5  q(ptr,X)    W  db=operation();
-    6  q(ptr,X)    W  end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  ;
+    4  qm(ptr,x)    R  ;
+    5  qm(ptr,x)    W  db=operation();
+    6  qm(ptr,x)    W  end();
 
   OpCat::Write
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  db=operation();
-    4  q(ptr,X)    W  end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  db=operation();
+    4  qm(ptr,x)    W  end();
 
 AddressingMode::ZPY
   OpCat::Read
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  read from address, add index register to it
-    4  q(ptr,Y)    R  read from effective address
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  ;
+    4  qm(ptr,y)    R  operation(); end();
 
   OpCat::Write
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  db=operation();
-    4  q(ptr,Y)    W  end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  db=operation();
+    4  qm(ptr,y)    W  end();
 
 AddressingMode::ABX
   OpCat::Read
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,X)    R  if(qOK) {operation(); end();}
-    5  ptr+X       R  operation(); end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(latch,db);
+    4  qm(ptr,x)    R  if ab==ptr+x {operation(); end();} else
+    5  ptr+x        R  operation(); end();
 
   OpCat::RMW
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,X)    R  ;
-    5  ptr+X       R  ;
-    6  ptr+X       W  db=operation();
-    7  ptr+X       W  end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(db,latch);
+    4  qm(ptr,x)    R  ;
+    5  ptr+x        R  ;
+    6  ptr+x        W  db=operation();
+    7  ptr+x        W  end();
 
   OpCat::Write
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,X)    R  db=operation();
-    5  ptr+X       W  end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(db,latch);
+    4  qm(ptr,x)    R  db=operation();
+    5  ptr+x        W  end();
 
 AddressingMode::ABY
   OpCat::Read
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,Y)    R  if(qOK) {operation(); end();}
-    5  ptr+Y       R  operation(); end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(db,latch);
+    4  qm(ptr,y)    R  if ab==ptr+y {operation(); end();} else
+    5  ptr+y        R  operation(); end();
 
   OpCat::Write
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  q(ptr,Y)    R  db=operation();
-    5  ptr+Y       W  end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(db,latch);
+    4  qm(ptr,y)    R  db=operation();
+    5  ptr+y        W  end();
 
 AddressingMode::REL
   OpCat::Branch
-    2  PC          R  pc+=1; latch=db; if(!operation()) {end();}
-    3  PC          R  if(q(PC,latch)==pc+ext(latch)) {pc=pc+ext(latch); end();}
-    4  q(PC,latch) R  pc=pc+ext(latch); end();
+    2  pc           R  pc+=1; latch=db; if operation()==0 {end();}
+    3  pc           R  if qm(pc,latch)==qs(ptr,latch) {pc=qs(ptr,latch); end();} else
+    4  qm(pc,latch) R  pc=qs(ptr,latch); end();
 
 AddressingMode::IZX
   OpCat::Read
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  ;
-    4  q(ptr,X)    R  latch=db;
-    5  q(ptr,X+1)  R  ptr=(db<<8)|latch;
-    6  ptr         R  operation(); end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  ;
+    4  qm(ptr,x)    R  latch=db;
+    5  qm(ptr,x+1)  R  ptr=m(db,latch);
+    6  ptr          R  operation(); end();
 
   OpCat::RMW
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  ;
-    4  q(ptr,X)    R  latch=db;
-    5  q(ptr,X+1)  R  ptr=(db<<8)|latch;
-    6  ptr         R  ;
-    7  ptr         W  db=operation();
-    8  ptr         W  end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  ;
+    4  qm(ptr,x)    R  latch=db;
+    5  qm(ptr,x+1)  R  ptr=m(db,latch);
+    6  ptr          R  ;
+    7  ptr          W  db=operation();
+    8  ptr          W  end();
 
   OpCat::Write
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  ;
-    4  q(ptr,X)    R  latch=db;
-    5  q(ptr,X+1)  R  ptr=(db<<8)|latch;
-    6  ptr         W  end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  ;
+    4  qm(ptr,x)    R  latch=db;
+    5  qm(ptr,x+1)  R  ptr=m(db,latch);
+    6  ptr          W  end();
 
 AddressingMode::IZY
   OpCat::Read
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  latch=db;
-    4  q(ptr,1)    R  ptr=(db<<8)|latch;
-    5  q(ptr,Y)    R  if(qOK) {operation(); end();}
-    6  ptr+Y       R  operation(); end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  latch=db;
+    4  qm(ptr,1)    R  ptr=m(db,latch);
+    5  qm(ptr,y)    R  if db==ptr+y {operation(); end();} else
+    6  ptr+y        R  operation(); end();
 
   OpCat::RMW
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  latch=db;
-    4  q(ptr,1)    R  ptr=(db<<8)|latch;
-    5  q(ptr,Y)    R  ;
-    6  ptr+Y       R  latch=db;
-    7  ptr+Y       W  db=operation();
-    8  ptr+Y       W  end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  latch=db;
+    4  qm(ptr,1)    R  ptr=m(db,latch);
+    5  qm(ptr,y)    R  ;
+    6  ptr+y        R  latch=db;
+    7  ptr+y        W  db=operation();
+    8  ptr+y        W  end();
 
   OpCat::Write
-    2  PC          R  pc+=1; ptr=db;
-    3  ptr         R  latch=db;
-    4  q(ptr,1)    R  ptr=(db<<8)|latch;
-    5  q(ptr,Y)    R  db=operation();
-    6  ptr+Y       W  end();
+    2  pc           R  pc+=1; ptr=db;
+    3  ptr          R  latch=db;
+    4  qm(ptr,1)    R  ptr=m(db,latch);
+    5  qm(ptr,y)    R  db=operation();
+    6  ptr+y        W  end();
 
 AddressingMode::IND
   OpCat::Branch
-    2  PC          R  pc+=1; latch=db;
-    3  PC          R  pc+=1; ptr=(db<<8)|latch;
-    4  ptr         R  latch=db;
-    5  q(ptr,1)    R  pc=(db<<8)|latch; end();
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(db,latch);
+    4  ptr          R  latch=db;
+    5  qm(ptr,1)    R  pc=m(db,latch); end();
+

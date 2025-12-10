@@ -17,6 +17,21 @@ pub enum AddressingMode {
     INVALID,
 }
 
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub enum OpCat {
+    Read,
+    RMW,
+    Write,
+    Break,
+    RTI,
+    Push,
+    Pop,
+    Misc,
+    Branch,
+    Call,
+    Return,
+}
+
 #[allow(dead_code)]
 pub fn opcode_to_operand_count(o: usize) -> usize {
     mode_to_operand_count(&GRID[o].1)

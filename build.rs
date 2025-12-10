@@ -17,6 +17,7 @@ fn build_state_machine() -> Result<(), std::io::Error> {
     let mut dest = File::create(Path::new(&out_dir).join("state_machine.rs"))?;
     let mut switch = File::create(Path::new(&out_dir).join("state_machine_steps.rs"))?;
     let mut code = String::new();
+    let mut subheading = String::new();
 
     writeln!(switch, "impl CPU {{")?;
     writeln!(switch, " fn step(&mut self) {{")?;
@@ -26,7 +27,7 @@ fn build_state_machine() -> Result<(), std::io::Error> {
         if line.starts_with("AddressingMode") {
             mode = line;
         } else if line.starts_with("OpCat") {
-            writeln!(switch, "\n// {} {}", mode, line)?;
+            subheading = format!("\n// {} {}", mode, line);
             starts.push((mode, line, state))
         } else {
             let wpos = line.find(" W ").unwrap_or(0);
@@ -34,32 +35,37 @@ fn build_state_machine() -> Result<(), std::io::Error> {
             if wpos + rpos > 0 {
                 let split = wpos.max(rpos);
                 let addr = line[2..split].trim();
-                let re = Regex::new(r"\b(ab|pc|ptr|latch|wa|x|y|p|s|operation)\b").unwrap();
+                let re =
+                    Regex::new(r"\b(ab|db|pc|ptr|latch|wa|x|y|p|s|operation|decode)\b").unwrap();
                 let addr = re.replace_all(&addr, "self.$1");
                 let write_enable = wpos > 0;
                 if !code.is_empty() {
                     writeln!(
                         switch,
-                        " {state} => {{ {code:28} {{self.wa={write_enable};self.ab={addr};}} }},"
+                        " {state:3} => {{ {code:48} {{ self.wa={write_enable}; self.ab={addr}; }} }},"
                     )?;
+                    state += 1;
                 }
                 code = line[split + 3..]
                     .trim()
                     .to_string()
-                    .replace("end();", "next=0;wa=false;ab=pc;")
-                    .replace("db", "self.db");
+                    .replace("end();", "next=0; wa=false; ab=pc;");
                 code = re.replace_all(&code, "self.$1").to_string();
                 if code == ";" {
                     code = "".to_string()
                 };
-
-                state += 1;
             } else {
-                writeln!(switch, " {state} => {{ {code:28} }}")?;
+                writeln!(switch, " {state:3} => {{ {code:48} }}")?;
+                state += 1;
                 code = String::new();
+            }
+            if !subheading.is_empty() {
+                writeln!(switch, "{}", subheading)?;
+                subheading = String::new();
             }
         }
     }
+    writeln!(switch, "    _ => unreachable!()")?;
     writeln!(switch, "    }}")?;
     writeln!(switch, "   self.mcpc=next;")?;
     writeln!(switch, "  }}")?;

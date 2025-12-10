@@ -1,7 +1,7 @@
-use crate::SymbolTable;
 use crate::assembler::{Assembler, preprocess_and_parse};
 use crate::opcodes::{AddressingMode, OpCat};
 use crate::utils::DataChunk;
+use crate::{Address, SymbolTable};
 
 struct Mem {
     data: [u8; 65536],
@@ -23,6 +23,7 @@ struct CPU {
     db: u8,   // data bus
     ab: u16,  //address bus
     wa: bool, // write assert
+    a: u8,
     x: u8,
     y: u8,
     p: u8,
@@ -42,14 +43,26 @@ fn m(hi: u8, lo: u8) -> u16 {
 fn qs(ptr: u16, x: u8) -> u16 {
     ptr.wrapping_add(x as i8 as i16 as u16)
 }
+fn qu(ptr: u16, x: u8) -> u16 {
+    ptr.wrapping_add(x as u16)
+}
 impl CPU {
     fn new() -> CPU {
         CPU {
             st: 0,
             pc: 0,
-            db: 0,
-            ab: 0,
+            db: 0, //data bus
+            ab: 0, //address bus
             wa: false,
+            a: 0,
+            x: 0,
+            y: 0,
+            p: 0,
+            s: 0,
+
+            latch: 0,
+            ptr: 0,
+            mcpc: 0,
         }
     }
     fn jmp(&mut self, address: u16) {
@@ -60,6 +73,10 @@ impl CPU {
         self.wa = false;
     }
     fn operation(&mut self) -> u8 {
+        0
+    }
+    fn decode(&mut self) -> usize {
+        // use opcode in self.db to look up next microcode pc
         0
     }
 }
@@ -84,9 +101,9 @@ impl Emu {
     }
     fn step(&mut self) {
         if self.cpu.wa {
-            self.mem.data[self.cpu.ab] = self.cpu.db;
+            self.mem.data[self.cpu.ab as usize] = self.cpu.db;
         } else {
-            self.cpu.db = self.mem.data[self.cpu.ab];
+            self.cpu.db = self.mem.data[self.cpu.ab as usize];
             println!("{:04x}: {:02x} (reading)", self.cpu.ab, self.cpu.db);
         }
 
@@ -100,7 +117,7 @@ include!(concat!(env!("OUT_DIR"), "/state_machine.rs"));
 fn test_emu() {
     let src = "lda#0\n   rts\n";
     let st = SymbolTable::new();
-    let sa: u16 = 0x0800;
+    let sa: Address = 0x0800;
     let foo = state_machine();
     dbg!(foo);
 
@@ -109,7 +126,7 @@ fn test_emu() {
 
     let mut e = Emu::new();
     e.load(&assembled);
-    e.jmp(sa);
+    e.jmp(sa as u16);
 
     e.step();
 }

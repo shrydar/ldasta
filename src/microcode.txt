@@ -52,19 +52,19 @@ AddressingMode::ABS
 
   OpCat::Read
     2  pc           R  pc+=1; latch=db;
-    3  pc           R  pc+=1; ptr=m(latch,db);
+    3  pc           R  pc+=1; ptr=m(db,latch);
     4  ptr          R  operation(); end();
 
   OpCat::RMW
     2  pc           R  pc+=1; latch=db;
-    3  pc           R  pc+=1; ptr=m(latch,db);
+    3  pc           R  pc+=1; ptr=m(db,latch);
     4  ptr          R  ;
     5  ptr          W  db=operation();
     6  ptr          W  end();
 
   OpCat::Write
     2  pc           R  pc+=1; latch=db;
-    3  pc           R  pc+=1; ptr=m(latch,db); db=operation();
+    3  pc           R  pc+=1; ptr=m(db,latch); db=operation();
     4  ptr          W  end();
 
 AddressingMode::AZP
@@ -114,7 +114,7 @@ AddressingMode::ZPY
 AddressingMode::ABX
   OpCat::Read
     2  pc           R  pc+=1; latch=db;
-    3  pc           R  pc+=1; ptr=m(latch,db);
+    3  pc           R  pc+=1; ptr=m(db,latch);
     4  qm(ptr,x)    R  if ab==qu(ptr,x) {operation(); end();} else
     5  qu(ptr,x)    R  operation(); end();
 

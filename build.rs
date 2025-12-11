@@ -52,7 +52,7 @@ fn build_state_machine() -> Result<(), std::io::Error> {
                     .replace("end();", "next=0; wa=false; ab=pc;");
                 code = re.replace_all(&code, "self.$1").to_string();
                 if code == ";" {
-                    code = "".to_string()
+                    code = " ".to_string()
                 };
             } else {
                 writeln!(switch, " {state:3} => {{ {code:48} }}")?;
@@ -79,7 +79,7 @@ fn build_state_machine() -> Result<(), std::io::Error> {
         writeln!(dest, "    ({},{},{}),", mode, cat, state)?;
     }
     writeln!(dest, "];")?;
-    writeln!(dest, "fn state_machine() -> usize {{ {sdl} }}")?;
+    writeln!(dest, "const STATE_MAX:usize = {state};")?;
     Ok(())
 }
 

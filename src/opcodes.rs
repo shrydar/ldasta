@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum AddressingMode {
     IMP, //
     IMM, // #$00
@@ -17,7 +17,7 @@ pub enum AddressingMode {
     INVALID,
 }
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum OpCat {
     Read,
     RMW,
@@ -218,7 +218,7 @@ impl From<&str> for Operation {
         }
     }
 }
-const GRID: [(Operation, AddressingMode, OpCat); 256] = [
+pub(crate) const GRID: [(Operation, AddressingMode, OpCat); 256] = [
     (Operation::BRK, AddressingMode::IMP, OpCat::Break), // BRK impl
     (Operation::ORA, AddressingMode::IZX, OpCat::Read),  // ORA X,ind
     (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
@@ -294,7 +294,7 @@ const GRID: [(Operation, AddressingMode, OpCat); 256] = [
     (Operation::PHA, AddressingMode::IMP, OpCat::Push),  // PHA impl
     (Operation::EOR, AddressingMode::IMM, OpCat::Read),  // EOR #
     (Operation::LSR, AddressingMode::IMP, OpCat::Misc),  //_ LSR A
-    (Operation::ALR, AddressingMode::IMM, OpCat::Misc),  //_ ALR #
+    (Operation::ALR, AddressingMode::IMM, OpCat::Read),  //_ ALR #
     (Operation::JMP, AddressingMode::ABS, OpCat::Branch), // JMP abs
     (Operation::EOR, AddressingMode::ABS, OpCat::Read),  // EOR abs
     (Operation::LSR, AddressingMode::ABS, OpCat::RMW),   // LSR abs

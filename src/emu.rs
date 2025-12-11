@@ -24,7 +24,17 @@ fn gen_decode_mapping() -> Vec<usize> {
         h.insert((mode, opcat), start);
     }
 
-    (0..256).map(|i| i).collect()
+    (0..256)
+        .map(|i| {
+            let (operation, mode, opcat) = crate::opcodes::GRID[i].clone();
+            match h.get(&(mode.clone(), opcat.clone())) {
+                Some(start) => *start,
+                None => {
+                    panic!("no mapping for opcode {i:02x} {i:3} ({operation:?}{mode:?}{opcat:?}")
+                }
+            }
+        })
+        .collect()
 }
 
 struct CPU {
@@ -43,6 +53,7 @@ struct CPU {
     ptr: u16,
     mcpc: usize,
     opcode: u8, // most recently fetched
+    decode_mapping: Vec<usize>,
 }
 fn qm(ptr: u16, x: u8) -> u16 {
     let x = x as u16;
@@ -59,6 +70,27 @@ fn qu(ptr: u16, x: u8) -> u16 {
 }
 impl CPU {
     fn new() -> CPU {
+        let decode_mapping = gen_decode_mapping();
+        {
+            let mut st = MICROCODE_SEQUENCE_STARTS
+                .iter()
+                .map(|x| x.2)
+                .collect::<Vec<usize>>();
+            st.push(STATE_MAX);
+            println!("{st:?}");
+            for hi in 0..16 {
+                for lo in 0..16 {
+                    let s = decode_mapping[hi * 16 + lo];
+                    let q = st.binary_search(&s);
+                    let l = match q {
+                        Ok(q) => st[q + 1] - st[q] + 1,
+                        Err(q) => s,
+                    };
+                    print!(" {l:3}");
+                }
+                println!();
+            }
+        }
         CPU {
             st: 0,
             pc: 0,
@@ -75,6 +107,7 @@ impl CPU {
             ptr: 0,
             mcpc: 0,
             opcode: 0,
+            decode_mapping,
         }
     }
     fn jmp(&mut self, address: u16) {
@@ -95,24 +128,24 @@ impl CPU {
 }
 include!(concat!(env!("OUT_DIR"), "/state_machine_steps.rs"));
 
-struct Emu {
+pub struct Emu {
     mem: Mem,
     cpu: CPU,
 }
 impl Emu {
-    fn new() -> Emu {
+    pub fn new() -> Emu {
         Emu {
             mem: Mem::new(),
             cpu: CPU::new(),
         }
     }
-    fn load(&mut self, chunk: &DataChunk) {
+    pub fn load(&mut self, chunk: &DataChunk) {
         self.mem.load(chunk);
     }
-    fn jmp(&mut self, address: u16) {
+    pub fn jmp(&mut self, address: u16) {
         self.cpu.jmp(address);
     }
-    fn step(&mut self) {
+    pub fn step(&mut self) {
         if self.cpu.wa {
             self.mem.data[self.cpu.ab as usize] = self.cpu.db;
         } else {
@@ -131,8 +164,6 @@ fn test_emu() {
     let src = "lda#0\n   rts\n";
     let st = SymbolTable::new();
     let sa: Address = 0x0800;
-    let foo = state_machine();
-    dbg!(foo);
 
     let ai = preprocess_and_parse(src, &st);
     let assembled = Assembler::new().with_values(&st).assemble(sa, &ai);

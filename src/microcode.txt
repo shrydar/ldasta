@@ -140,6 +140,14 @@ AddressingMode::ABY
     4  qm(ptr,y)    R  if ab==qu(ptr,y) {operation(); end();} else
     5  qu(ptr,y)    R  operation(); end();
 
+  OpCat::RMW
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(db,latch);
+    4  qm(ptr,y)    R  ;
+    5  qu(ptr,y)    R  ;
+    6  qu(ptr,y)    W  db=operation();
+    7  qu(ptr,y)    W  end();
+
   OpCat::Write
     2  pc           R  pc+=1; latch=db;
     3  pc           R  pc+=1; ptr=m(db,latch);

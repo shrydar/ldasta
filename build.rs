@@ -21,7 +21,8 @@ fn build_state_machine() -> Result<(), std::io::Error> {
     writeln!(switch, "impl CPU {{")?;
     writeln!(switch, " fn step(&mut self) {{")?;
     writeln!(switch, "   let mut next = self.mcpc+1;")?;
-    writeln!(switch, "   match self.st {{")?;
+    writeln!(switch, "   assert!(self.mcpc<STATE_MAX);")?;
+    writeln!(switch, "   match self.mcpc {{")?;
     for line in sd.lines().map(|l| l.trim()) {
         if line.starts_with("AddressingMode") {
             mode = line;

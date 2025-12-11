@@ -1,5 +1,6 @@
 use crate::assembler::{Assembler, preprocess_and_parse};
-use crate::opcodes::{AddressingMode, OpCat};
+use crate::opcodes::GRID;
+use crate::opcodes::{AddressingMode, OpCat, Operation};
 use crate::utils::DataChunk;
 use crate::{Address, SymbolTable};
 use std::collections::HashMap;
@@ -26,7 +27,7 @@ fn gen_decode_mapping() -> Vec<usize> {
 
     (0..256)
         .map(|i| {
-            let (operation, mode, opcat) = crate::opcodes::GRID[i].clone();
+            let (operation, mode, opcat) = GRID[i].clone();
             match h.get(&(mode.clone(), opcat.clone())) {
                 Some(start) => *start,
                 None => {
@@ -99,12 +100,100 @@ impl CPU {
         self.wa = false;
     }
     fn operation(&mut self) -> u8 {
-        0
+        let op = GRID[self.opcode as usize].0;
+        let db = self.db;
+        match op {
+            Operation::ADC => 0,
+            Operation::ALR => 0,
+            Operation::ANC => 0,
+            Operation::AND => 0,
+            Operation::ARR => 0,
+            Operation::ASL => 0,
+            Operation::BCC => 0,
+            Operation::BCS => 0,
+            Operation::BEQ => 0,
+            Operation::BIT => 0,
+            Operation::BMI => 0,
+            Operation::BNE => 0,
+            Operation::BPL => 0,
+            Operation::BRK => 0,
+            Operation::BVC => 0,
+            Operation::BVS => 0,
+            Operation::CLC => 0,
+            Operation::CLD => 0,
+            Operation::CLI => 0,
+            Operation::CLV => 0,
+            Operation::CMP => 0,
+            Operation::CPX => 0,
+            Operation::CPY => 0,
+            Operation::DCP => 0,
+            Operation::DEC => 0,
+            Operation::DEX => 0,
+            Operation::DEY => 0,
+            Operation::EOR => 0,
+            Operation::INC => 0,
+            Operation::INX => 0,
+            Operation::INY => 0,
+            Operation::ISC => 0,
+            Operation::JMP => unreachable!(),
+            Operation::JSR => unreachable!(),
+            Operation::KIL => 0,
+            Operation::LAS => 0,
+            Operation::LAX => 0,
+            Operation::LDA => {
+                self.a = db;
+                0
+            }
+            Operation::LDX => {
+                self.a = db;
+                0
+            }
+            Operation::LDY => {
+                self.a = db;
+                0
+            }
+            Operation::LSR => 0,
+            Operation::NOP => 0,
+            Operation::ORA => 0,
+            Operation::PHA => 0,
+            Operation::PHP => 0,
+            Operation::PLA => 0,
+            Operation::PLP => 0,
+            Operation::RLA => 0,
+            Operation::ROL => 0,
+            Operation::ROR => 0,
+            Operation::RRA => 0,
+            Operation::RTI => unreachable!(),
+            Operation::RTS => unreachable!(),
+            Operation::SAX => 0,
+            Operation::SBC => 0,
+            Operation::SBX => 0,
+            Operation::SEC => 0,
+            Operation::SED => 0,
+            Operation::SEI => 0,
+            Operation::SHA => 0,
+            Operation::SHX => 0,
+            Operation::SHY => 0,
+            Operation::SLO => 0,
+            Operation::SRE => 0,
+            Operation::STA => 0,
+            Operation::STX => 0,
+            Operation::STY => 0,
+            Operation::TAS => 0,
+            Operation::TAX => 0,
+            Operation::TAY => 0,
+            Operation::TSX => 0,
+            Operation::TXA => 0,
+            Operation::TXS => 0,
+            Operation::TYA => 0,
+            Operation::XAA => 0,
+            Operation::UNKNOWN => unreachable!(),
+        }
     }
     fn decode(&mut self) -> usize {
         self.opcode = self.db;
         // use opcode in self.db to look up next microcode pc
-        0
+        self.decode_mapping[self.opcode as usize]
     }
 }
 include!(concat!(env!("OUT_DIR"), "/state_machine_steps.rs"));
@@ -134,7 +223,9 @@ impl Emu {
             println!("{:04x}: {:02x} (reading)", self.cpu.ab, self.cpu.db);
         }
 
+        let ompc = self.cpu.mcpc;
         self.cpu.step();
+        println!("{}->{}", ompc, self.cpu.mcpc);
     }
 }
 
@@ -142,7 +233,7 @@ include!(concat!(env!("OUT_DIR"), "/state_machine.rs"));
 
 #[test]
 fn test_emu() {
-    let src = "lda#0\n   rts\n";
+    let src = "lda#23\n   rts\n";
     let st = SymbolTable::new();
     let sa: Address = 0x0800;
 
@@ -154,4 +245,6 @@ fn test_emu() {
     e.jmp(sa as u16);
 
     e.step();
+    e.step();
+    println!("pc={:04x} A={:02x}", e.cpu.pc, e.cpu.a);
 }

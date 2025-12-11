@@ -1,4 +1,4 @@
-    1  pc           R  pc+=1; next = decode();
+    1  pc           R  pc+=1; ab=pc; next = decode();
 
 AddressingMode::IMP
   OpCat::Break

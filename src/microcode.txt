@@ -1,4 +1,5 @@
     1  pc           R  pc+=1; next = decode();
+
 AddressingMode::IMP
   OpCat::Break
     2  pc           R  pc+=1; db=(pc>>8) as u8;

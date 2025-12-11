@@ -71,26 +71,7 @@ fn qu(ptr: u16, x: u8) -> u16 {
 impl CPU {
     fn new() -> CPU {
         let decode_mapping = gen_decode_mapping();
-        {
-            let mut st = MICROCODE_SEQUENCE_STARTS
-                .iter()
-                .map(|x| x.2)
-                .collect::<Vec<usize>>();
-            st.push(STATE_MAX);
-            println!("{st:?}");
-            for hi in 0..16 {
-                for lo in 0..16 {
-                    let s = decode_mapping[hi * 16 + lo];
-                    let q = st.binary_search(&s);
-                    let l = match q {
-                        Ok(q) => st[q + 1] - st[q] + 1,
-                        Err(q) => s,
-                    };
-                    print!(" {l:3}");
-                }
-                println!();
-            }
-        }
+
         CPU {
             st: 0,
             pc: 0,

@@ -10,7 +10,6 @@ use std::path::Path;
 fn build_state_machine() -> Result<(), std::io::Error> {
     let out_dir = env::var_os("OUT_DIR").unwrap();
     let sd = include_str!("src/microcode.txt");
-    let sdl = sd.len();
     let mut mode = "AddressingMode::Imp";
     let mut state = 0;
     let mut starts = vec![];
@@ -67,6 +66,7 @@ fn build_state_machine() -> Result<(), std::io::Error> {
     }
     writeln!(switch, "    _ => unreachable!()")?;
     writeln!(switch, "    }}")?;
+    writeln!(switch, "   assert!(next<STATE_MAX);")?;
     writeln!(switch, "   self.mcpc=next;")?;
     writeln!(switch, "  }}")?;
     writeln!(switch, "}}")?;

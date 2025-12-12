@@ -114,8 +114,8 @@ impl CPU {
         match op {
             Operation::ASL => src,
             Operation::DCP => src,
-            Operation::DEC => src,
-            Operation::INC => src,
+            Operation::DEC => self.set_nz(src.wrapping_sub(1)),
+            Operation::INC => self.set_nz(src.wrapping_add(1)),
             Operation::ISC => src,
             Operation::LSR => src,
             Operation::RLA => src,
@@ -168,16 +168,26 @@ impl CPU {
             Operation::CMP => 0,
             Operation::CPX => 0,
             Operation::CPY => 0,
-            Operation::DEX => 0,
-            Operation::DEY => 0,
+            Operation::DEX => {
+                self.x = self.set_nz(self.x.wrapping_sub(1));
+                0
+            }
+            Operation::DEY => {
+                self.y = self.set_nz(self.y.wrapping_sub(1));
+                0
+            }
             Operation::EOR => {
                 self.a ^= self.db;
                 self.set_nz(self.a)
             }
-            Operation::INX => 0,
-            Operation::INY => 0,
-            Operation::JMP => unreachable!(),
-            Operation::JSR => unreachable!(),
+            Operation::INX => {
+                self.x = self.set_nz(self.x.wrapping_add(1));
+                0
+            }
+            Operation::INY => {
+                self.y = self.set_nz(self.y.wrapping_add(1));
+                0
+            }
             Operation::KIL => 0,
             Operation::LAS => 0,
             Operation::LAX => 0,
@@ -208,8 +218,6 @@ impl CPU {
                 self.p = db | PSW_1;
                 0
             }
-            Operation::RTI => unreachable!(),
-            Operation::RTS => unreachable!(),
             Operation::SAX => 0,
             Operation::SBC => 0,
             Operation::SBX => 0,

@@ -109,6 +109,24 @@ impl CPU {
         self.ab = address;
         self.wa = false;
     }
+    fn modify(&mut self, src: u8) -> u8 {
+        let op = GRID[self.opcode as usize].0;
+        match op {
+            Operation::ASL => src,
+            Operation::DCP => src,
+            Operation::DEC => src,
+            Operation::INC => src,
+            Operation::ISC => src,
+            Operation::LSR => src,
+            Operation::RLA => src,
+            Operation::ROL => src,
+            Operation::ROR => src,
+            Operation::RRA => src,
+            Operation::SLO => src,
+            Operation::SRE => src,
+            _ => unreachable!(),
+        }
+    }
     fn operation(&mut self) -> u8 {
         let op = GRID[self.opcode as usize].0;
         let db = self.db;
@@ -121,7 +139,6 @@ impl CPU {
                 self.set_nz(self.a)
             }
             Operation::ARR => 0,
-            Operation::ASL => 0,
             Operation::BCC => PSW_C & !self.p,
             Operation::BCS => PSW_C & self.p,
             Operation::BEQ => PSW_Z & self.p,
@@ -151,18 +168,14 @@ impl CPU {
             Operation::CMP => 0,
             Operation::CPX => 0,
             Operation::CPY => 0,
-            Operation::DCP => 0,
-            Operation::DEC => 0,
             Operation::DEX => 0,
             Operation::DEY => 0,
             Operation::EOR => {
                 self.a ^= self.db;
                 self.set_nz(self.a)
             }
-            Operation::INC => 0,
             Operation::INX => 0,
             Operation::INY => 0,
-            Operation::ISC => 0,
             Operation::JMP => unreachable!(),
             Operation::JSR => unreachable!(),
             Operation::KIL => 0,
@@ -180,7 +193,6 @@ impl CPU {
                 self.a = db;
                 self.set_nz(db)
             }
-            Operation::LSR => 0,
             Operation::NOP => 0,
             Operation::ORA => {
                 self.a |= self.db;
@@ -196,10 +208,6 @@ impl CPU {
                 self.p = db | PSW_1;
                 0
             }
-            Operation::RLA => 0,
-            Operation::ROL => 0,
-            Operation::ROR => 0,
-            Operation::RRA => 0,
             Operation::RTI => unreachable!(),
             Operation::RTS => unreachable!(),
             Operation::SAX => 0,
@@ -220,8 +228,6 @@ impl CPU {
             Operation::SHA => 0,
             Operation::SHX => 0,
             Operation::SHY => 0,
-            Operation::SLO => 0,
-            Operation::SRE => 0,
             Operation::STA => self.a,
             Operation::STX => self.x,
             Operation::STY => self.y,
@@ -251,7 +257,7 @@ impl CPU {
                 self.set_nz(self.a)
             }
             Operation::XAA => 0,
-            Operation::UNKNOWN => unreachable!(),
+            _ => unreachable!(),
         }
     }
     fn set_nz(&mut self, val: u8) -> u8 {

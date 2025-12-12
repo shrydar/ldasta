@@ -35,6 +35,9 @@ AddressingMode::IMP
   OpCat::Misc
     2  pc           R  operation(); end();
 
+  OpCat::RMW
+    2  pc           R  a=modify(a); end();
+
 AddressingMode::IMM
   OpCat::Read
     2  pc           R  pc+=1; operation(); end();
@@ -60,7 +63,7 @@ AddressingMode::ABS
     2  pc           R  pc+=1; latch=db;
     3  pc           R  pc+=1; ptr=m(db,latch);
     4  ptr          R  ;
-    5  ptr          W  db=operation();
+    5  ptr          W  db=modify(db);
     6  ptr          W  end();
 
   OpCat::Write
@@ -76,7 +79,7 @@ AddressingMode::AZP
   OpCat::RMW
     2  pc           R  pc+=1; ptr=db as u16;
     3  ptr          R  ;
-    4  ptr          W  db=operation();
+    4  ptr          W  db=modify(db);
     5  ptr          W  end();
 
   OpCat::Write
@@ -93,7 +96,7 @@ AddressingMode::ZPX
     2  pc           R  pc+=1; ptr=db as u16;
     3  ptr          R  ;
     4  qm(ptr,x)    R  ;
-    5  qm(ptr,x)    W  db=operation();
+    5  qm(ptr,x)    W  db=modify(db);
     6  qm(ptr,x)    W  end();
 
   OpCat::Write
@@ -124,7 +127,7 @@ AddressingMode::ABX
     3  pc           R  pc+=1; ptr=m(db,latch);
     4  qm(ptr,x)    R  ;
     5  qu(ptr,x)    R  ;
-    6  qu(ptr,x)    W  db=operation();
+    6  qu(ptr,x)    W  db=modify(db);
     7  qu(ptr,x)    W  end();
 
   OpCat::Write
@@ -145,7 +148,7 @@ AddressingMode::ABY
     3  pc           R  pc+=1; ptr=m(db,latch);
     4  qm(ptr,y)    R  ;
     5  qu(ptr,y)    R  ;
-    6  qu(ptr,y)    W  db=operation();
+    6  qu(ptr,y)    W  db=modify(db);
     7  qu(ptr,y)    W  end();
 
   OpCat::Write
@@ -174,7 +177,7 @@ AddressingMode::IZX
     4  qm(ptr,x)    R  latch=db;
     5  qm(ab,1)     R  ptr=m(db,latch);
     6  ptr          R  ;
-    7  ptr          W  db=operation();
+    7  ptr          W  db=modify(db);
     8  ptr          W  end();
 
   OpCat::Write
@@ -198,7 +201,7 @@ AddressingMode::IZY
     4  qm(ptr,1)    R  ptr=m(db,latch);
     5  qm(ptr,y)    R  ;
     6  qu(ptr,y)    R  latch=db;
-    7  qu(ptr,y)    W  db=operation();
+    7  qu(ptr,y)    W  db=modify(db);
     8  qu(ptr,y)    W  end();
 
   OpCat::Write

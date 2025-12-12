@@ -36,7 +36,8 @@ fn build_state_machine() -> Result<(), std::io::Error> {
                 let split = wpos.max(rpos);
                 let addr = line[2..split].trim();
                 let re =
-                    Regex::new(r"\b(ab|db|pc|ptr|latch|wa|x|y|p|s|operation|decode)\b").unwrap();
+                    Regex::new(r"\b(ab|db|pc|ptr|latch|wa|a|x|y|p|s|modify|operation|decode)\b")
+                        .unwrap();
                 let addr = re.replace_all(&addr, "self.$1");
                 let write_enable = wpos > 0;
                 if !code.is_empty() {

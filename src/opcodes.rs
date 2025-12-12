@@ -229,7 +229,7 @@ pub(crate) const GRID: [(Operation, AddressingMode, OpCat); 256] = [
     (Operation::SLO, AddressingMode::AZP, OpCat::RMW),   // SLO zpg
     (Operation::PHP, AddressingMode::IMP, OpCat::Push),  // PHP impl
     (Operation::ORA, AddressingMode::IMM, OpCat::Read),  // ORA #
-    (Operation::ASL, AddressingMode::IMP, OpCat::Misc),  // ASL A
+    (Operation::ASL, AddressingMode::IMP, OpCat::RMW),   // ASL A
     (Operation::ANC, AddressingMode::IMM, OpCat::Read),  // ANC #
     (Operation::NOP, AddressingMode::ABS, OpCat::Read),  // NOP abs
     (Operation::ORA, AddressingMode::ABS, OpCat::Read),  // ORA abs
@@ -261,7 +261,7 @@ pub(crate) const GRID: [(Operation, AddressingMode, OpCat); 256] = [
     (Operation::RLA, AddressingMode::AZP, OpCat::RMW),   // RLA zpg
     (Operation::PLP, AddressingMode::IMP, OpCat::Pop),   // PLP impl
     (Operation::AND, AddressingMode::IMM, OpCat::Read),  // AND #
-    (Operation::ROL, AddressingMode::IMP, OpCat::Misc),  // ROL A
+    (Operation::ROL, AddressingMode::IMP, OpCat::RMW),   // ROL A
     (Operation::ANC, AddressingMode::IMM, OpCat::Read),  // ANC #
     (Operation::BIT, AddressingMode::ABS, OpCat::Read),  // BIT abs
     (Operation::AND, AddressingMode::ABS, OpCat::Read),  // AND abs
@@ -293,8 +293,8 @@ pub(crate) const GRID: [(Operation, AddressingMode, OpCat); 256] = [
     (Operation::SRE, AddressingMode::AZP, OpCat::RMW),   // SRE zpg
     (Operation::PHA, AddressingMode::IMP, OpCat::Push),  // PHA impl
     (Operation::EOR, AddressingMode::IMM, OpCat::Read),  // EOR #
-    (Operation::LSR, AddressingMode::IMP, OpCat::Misc),  //_ LSR A
-    (Operation::ALR, AddressingMode::IMM, OpCat::Read),  //_ ALR #
+    (Operation::LSR, AddressingMode::IMP, OpCat::RMW),   // LSR A
+    (Operation::ALR, AddressingMode::IMM, OpCat::Read),  // ALR #
     (Operation::JMP, AddressingMode::ABS, OpCat::Branch), // JMP abs
     (Operation::EOR, AddressingMode::ABS, OpCat::Read),  // EOR abs
     (Operation::LSR, AddressingMode::ABS, OpCat::RMW),   // LSR abs
@@ -325,7 +325,7 @@ pub(crate) const GRID: [(Operation, AddressingMode, OpCat); 256] = [
     (Operation::RRA, AddressingMode::AZP, OpCat::RMW),   // RRA zpg
     (Operation::PLA, AddressingMode::IMP, OpCat::Pop),   // PLA impl
     (Operation::ADC, AddressingMode::IMM, OpCat::Read),  // ADC #
-    (Operation::ROR, AddressingMode::IMP, OpCat::Misc),  // ROR A
+    (Operation::ROR, AddressingMode::IMP, OpCat::RMW),   // ROR A
     (Operation::ARR, AddressingMode::IMM, OpCat::Read),  // ARR #
     (Operation::JMP, AddressingMode::IND, OpCat::Branch), // JMP ind
     (Operation::ADC, AddressingMode::ABS, OpCat::Read),  // ADC abs

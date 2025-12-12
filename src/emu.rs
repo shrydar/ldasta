@@ -5,6 +5,16 @@ use crate::utils::DataChunk;
 use crate::{Address, SymbolTable};
 use std::collections::HashMap;
 
+const PSW_N: u8 = 0x80;
+const PSW_V: u8 = 0x40;
+const PSW_1: u8 = 0x20;
+const _PSW_B: u8 = 0x10;
+
+const PSW_D: u8 = 0x08;
+const PSW_I: u8 = 0x04;
+const PSW_Z: u8 = 0x02;
+const PSW_C: u8 = 0x01;
+
 struct Mem {
     data: [u8; 65536],
 }
@@ -82,7 +92,7 @@ impl CPU {
             a: 0,
             x: 0,
             y: 0,
-            p: 0,
+            p: PSW_1,
             s: 0,
 
             latch: 0,
@@ -103,26 +113,38 @@ impl CPU {
         let op = GRID[self.opcode as usize].0;
         let db = self.db;
         match op {
-            Operation::ADC => 0,
+            Operation::ADC => self.adc(self.db),
             Operation::ALR => 0,
             Operation::ANC => 0,
             Operation::AND => 0,
             Operation::ARR => 0,
             Operation::ASL => 0,
-            Operation::BCC => 0,
-            Operation::BCS => 0,
-            Operation::BEQ => 0,
+            Operation::BCC => PSW_C & !self.p,
+            Operation::BCS => PSW_C & self.p,
+            Operation::BEQ => PSW_Z & self.p,
             Operation::BIT => 0,
-            Operation::BMI => 0,
-            Operation::BNE => 0,
-            Operation::BPL => 0,
+            Operation::BMI => PSW_N & self.p,
+            Operation::BNE => PSW_Z & !self.p,
+            Operation::BPL => PSW_N & !self.p,
             Operation::BRK => 0,
-            Operation::BVC => 0,
-            Operation::BVS => 0,
-            Operation::CLC => 0,
-            Operation::CLD => 0,
-            Operation::CLI => 0,
-            Operation::CLV => 0,
+            Operation::BVC => PSW_V & !self.p,
+            Operation::BVS => PSW_V & self.p,
+            Operation::CLC => {
+                self.p &= !PSW_C;
+                0
+            }
+            Operation::CLD => {
+                self.p &= !PSW_D;
+                0
+            }
+            Operation::CLI => {
+                self.p &= !PSW_I;
+                0
+            }
+            Operation::CLV => {
+                self.p &= !PSW_V;
+                0
+            }
             Operation::CMP => 0,
             Operation::CPX => 0,
             Operation::CPY => 0,
@@ -142,23 +164,29 @@ impl CPU {
             Operation::LAX => 0,
             Operation::LDA => {
                 self.a = db;
-                0
+                self.set_nz(db)
             }
             Operation::LDX => {
                 self.a = db;
-                0
+                self.set_nz(db)
             }
             Operation::LDY => {
                 self.a = db;
-                0
+                self.set_nz(db)
             }
             Operation::LSR => 0,
             Operation::NOP => 0,
             Operation::ORA => 0,
-            Operation::PHA => 0,
-            Operation::PHP => 0,
-            Operation::PLA => 0,
-            Operation::PLP => 0,
+            Operation::PHA => self.a,
+            Operation::PHP => self.p,
+            Operation::PLA => {
+                self.a = db;
+                0
+            }
+            Operation::PLP => {
+                self.p = db | PSW_1;
+                0
+            }
             Operation::RLA => 0,
             Operation::ROL => 0,
             Operation::ROR => 0,
@@ -168,28 +196,109 @@ impl CPU {
             Operation::SAX => 0,
             Operation::SBC => 0,
             Operation::SBX => 0,
-            Operation::SEC => 0,
-            Operation::SED => 0,
-            Operation::SEI => 0,
+            Operation::SEC => {
+                self.p |= PSW_C;
+                0
+            }
+            Operation::SED => {
+                self.p |= PSW_D;
+                0
+            }
+            Operation::SEI => {
+                self.p |= PSW_I;
+                0
+            }
             Operation::SHA => 0,
             Operation::SHX => 0,
             Operation::SHY => 0,
             Operation::SLO => 0,
             Operation::SRE => 0,
-            Operation::STA => 0,
-            Operation::STX => 0,
-            Operation::STY => 0,
+            Operation::STA => self.a,
+            Operation::STX => self.x,
+            Operation::STY => self.y,
             Operation::TAS => 0,
-            Operation::TAX => 0,
-            Operation::TAY => 0,
-            Operation::TSX => 0,
-            Operation::TXA => 0,
-            Operation::TXS => 0,
-            Operation::TYA => 0,
+            Operation::TAX => {
+                self.x = self.a;
+                self.set_nz(self.a)
+            }
+            Operation::TAY => {
+                self.y = self.a;
+                self.set_nz(self.a)
+            }
+            Operation::TSX => {
+                self.x = self.s;
+                0
+            }
+            Operation::TXA => {
+                self.a = self.x;
+                self.set_nz(self.a)
+            }
+            Operation::TXS => {
+                self.s = self.x;
+                0
+            }
+            Operation::TYA => {
+                self.a = self.y;
+                self.set_nz(self.a)
+            }
             Operation::XAA => 0,
             Operation::UNKNOWN => unreachable!(),
         }
     }
+    fn set_nz(&mut self, val: u8) -> u8 {
+        self.p = (self.p & !(PSW_N | PSW_Z)) | (if val == 0 { PSW_Z } else { 0 }) | (val & PSW_N);
+        val
+    }
+    fn adc(&mut self, value: u8) -> u8 {
+        let oper = value as u16;
+        let acc = self.a as u16;
+        let carry = (self.p & 1) as u16;
+
+        let mut tmp;
+        if (self.p & PSW_D) != 0 {
+            tmp = (acc & 0xf) + (oper & 0xf) + carry as u16;
+            if tmp > 0x9 {
+                tmp += 0x6;
+            }
+            if tmp <= 0x0f {
+                tmp = (tmp & 0xf) + (acc & 0xf0) + (oper & 0xf0);
+            } else {
+                tmp = (tmp & 0xf) + (acc & 0xf0) + (oper & 0xf0) + 0x10;
+            }
+            if 0 == ((acc + oper + carry) & 0xff) {
+                self.p |= PSW_Z
+            } else {
+                self.p &= !PSW_Z
+            };
+            self.p = (tmp as u8 & 0x80) | (self.p & 0x7f);
+            self.det_overflow(oper, acc, tmp);
+            if (tmp & 0x1f0) > 0x90 {
+                tmp += 0x60;
+            }
+            if (tmp & 0xff0) > 0xf0 {
+                self.p |= PSW_C
+            } else {
+                self.p &= !PSW_C
+            }
+        } else {
+            tmp = oper + acc + carry;
+            self.set_nz(tmp as u8);
+            self.det_overflow(oper, acc, tmp);
+            self.p &= !PSW_C;
+            self.p |= (tmp >> 8) as u8;
+        }
+        self.a = tmp as u8;
+        0
+    }
+
+    fn det_overflow(&mut self, oper: u16, acc: u16, tmp: u16) {
+        if 0 == ((acc ^ oper) & 0x80) && 0 != ((acc ^ tmp) & 0x80) {
+            self.p |= PSW_V
+        } else {
+            self.p &= !PSW_V
+        };
+    }
+
     fn decode(&mut self) -> usize {
         self.opcode = self.db;
         // use opcode in self.db to look up next microcode pc
@@ -233,7 +342,7 @@ include!(concat!(env!("OUT_DIR"), "/state_machine.rs"));
 
 #[test]
 fn test_emu() {
-    let src = "lda#23\n   rts\n";
+    let src = "lda#$48\n sec\n adc#$37\nrts\n";
     let st = SymbolTable::new();
     let sa: Address = 0x0800;
 
@@ -246,5 +355,11 @@ fn test_emu() {
 
     e.step();
     e.step();
-    println!("pc={:04x} A={:02x}", e.cpu.pc, e.cpu.a);
+    println!("pc={:04x} A={:02x} P={:02x}", e.cpu.pc, e.cpu.a, e.cpu.p);
+    e.step();
+    e.step();
+    println!("pc={:04x} A={:02x} P={:02x}", e.cpu.pc, e.cpu.a, e.cpu.p);
+    e.step();
+    e.step();
+    println!("pc={:04x} A={:02x} P={:02x}", e.cpu.pc, e.cpu.a, e.cpu.p);
 }

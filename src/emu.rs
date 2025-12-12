@@ -116,7 +116,10 @@ impl CPU {
             Operation::ADC => self.adc(self.db),
             Operation::ALR => 0,
             Operation::ANC => 0,
-            Operation::AND => 0,
+            Operation::AND => {
+                self.a &= self.db;
+                self.set_nz(self.a)
+            }
             Operation::ARR => 0,
             Operation::ASL => 0,
             Operation::BCC => PSW_C & !self.p,
@@ -152,7 +155,10 @@ impl CPU {
             Operation::DEC => 0,
             Operation::DEX => 0,
             Operation::DEY => 0,
-            Operation::EOR => 0,
+            Operation::EOR => {
+                self.a ^= self.db;
+                self.set_nz(self.a)
+            }
             Operation::INC => 0,
             Operation::INX => 0,
             Operation::INY => 0,
@@ -176,7 +182,10 @@ impl CPU {
             }
             Operation::LSR => 0,
             Operation::NOP => 0,
-            Operation::ORA => 0,
+            Operation::ORA => {
+                self.a |= self.db;
+                self.set_nz(self.a)
+            }
             Operation::PHA => self.a,
             Operation::PHP => self.p,
             Operation::PLA => {

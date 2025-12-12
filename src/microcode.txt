@@ -24,7 +24,7 @@ AddressingMode::IMP
     6  pc           R  pc+=1; end();
 
   OpCat::Push
-    2  pc           R  db=operation();
+    2  pc           R  db=wval();
     3  m(1,s)       W  s-=1; end();
 
   OpCat::Pop
@@ -68,7 +68,7 @@ AddressingMode::ABS
 
   OpCat::Write
     2  pc           R  pc+=1; latch=db;
-    3  pc           R  pc+=1; ptr=m(db,latch); db=operation();
+    3  pc           R  pc+=1; ptr=m(db,latch); db=wval();
     4  ptr          W  end();
 
 AddressingMode::AZP
@@ -83,7 +83,7 @@ AddressingMode::AZP
     5  ptr          W  end();
 
   OpCat::Write
-    2  pc           R  pc+=1; ptr=db as u16; db=operation();
+    2  pc           R  pc+=1; ptr=db as u16; db=wval();
     3  ptr          W  end();
 
 AddressingMode::ZPX
@@ -101,7 +101,7 @@ AddressingMode::ZPX
 
   OpCat::Write
     2  pc           R  pc+=1; ptr=db as u16;
-    3  ptr          R  db=operation();
+    3  ptr          R  db=wval();
     4  qm(ptr,x)    W  end();
 
 AddressingMode::ZPY
@@ -112,7 +112,7 @@ AddressingMode::ZPY
 
   OpCat::Write
     2  pc           R  pc+=1; ptr=db as u16;
-    3  ptr          R  db=operation();
+    3  ptr          R  db=wval();
     4  qm(ptr,y)    W  end();
 
 AddressingMode::ABX
@@ -133,7 +133,7 @@ AddressingMode::ABX
   OpCat::Write
     2  pc           R  pc+=1; latch=db;
     3  pc           R  pc+=1; ptr=m(db,latch);
-    4  qm(ptr,x)    R  db=operation();
+    4  qm(ptr,x)    R  db=wval();
     5  qu(ptr,x)    W  end();
 
 AddressingMode::ABY
@@ -154,12 +154,12 @@ AddressingMode::ABY
   OpCat::Write
     2  pc           R  pc+=1; latch=db;
     3  pc           R  pc+=1; ptr=m(db,latch);
-    4  qm(ptr,y)    R  db=operation();
+    4  qm(ptr,y)    R  db=wval();
     5  qu(ptr,y)    W  end();
 
 AddressingMode::REL
   OpCat::Branch
-    2  pc           R  pc+=1; latch=db; if operation()==0 {end();}
+    2  pc           R  pc+=1; latch=db; if wval()==0 {end();}
     3  pc           R  if qm(pc,latch)==qs(ptr,latch) {pc=qs(ptr,latch); end();} else
     4  qm(pc,latch) R  pc=qs(ptr,latch); end();
 
@@ -208,7 +208,7 @@ AddressingMode::IZY
     2  pc           R  pc+=1; ptr=db as u16;
     3  ptr          R  latch=db;
     4  qm(ptr,1)    R  ptr=m(db,latch);
-    5  qm(ptr,y)    R  db=operation();
+    5  qm(ptr,y)    R  db=wval();
     6  qu(ptr,y)    W  end();
 
 AddressingMode::IND

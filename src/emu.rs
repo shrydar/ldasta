@@ -127,144 +127,75 @@ impl CPU {
             _ => unreachable!(),
         }
     }
-    fn operation(&mut self) -> u8 {
+    fn wval(&mut self) -> u8 {
+        let op = GRID[self.opcode as usize].0;
+        match op {
+            Operation::BCC => PSW_C & !self.p,
+            Operation::BCS => PSW_C & self.p,
+            Operation::BEQ => PSW_Z & self.p,
+            Operation::BMI => PSW_N & self.p,
+            Operation::BNE => PSW_Z & !self.p,
+            Operation::BPL => PSW_N & !self.p,
+            Operation::BVC => PSW_V & !self.p,
+            Operation::BVS => PSW_V & self.p,
+            Operation::PHA => self.a,
+            Operation::PHP => self.p,
+            Operation::SAX => self.a & self.x,
+            Operation::SHA => 0, // TODO - yellow group
+            Operation::SHX => 0, // TODO - yellow group
+            Operation::SHY => 0, // TODO - yellow group
+            Operation::STA => self.a,
+            Operation::STX => self.x,
+            Operation::STY => self.y,
+            Operation::TAS => 0, // TODO - yellow group
+            _ => unreachable!(),
+        }
+    }
+    fn operation(&mut self) {
         let op = GRID[self.opcode as usize].0;
         let db = self.db;
         match op {
             Operation::ADC => self.adc(self.db),
-            Operation::ALR => 0,
-            Operation::ANC => 0,
-            Operation::AND => {
-                self.a &= self.db;
-                self.set_nz(self.a)
-            }
-            Operation::ARR => 0,
-            Operation::BCC => PSW_C & !self.p,
-            Operation::BCS => PSW_C & self.p,
-            Operation::BEQ => PSW_Z & self.p,
-            Operation::BIT => 0,
-            Operation::BMI => PSW_N & self.p,
-            Operation::BNE => PSW_Z & !self.p,
-            Operation::BPL => PSW_N & !self.p,
-            Operation::BRK => 0,
-            Operation::BVC => PSW_V & !self.p,
-            Operation::BVS => PSW_V & self.p,
-            Operation::CLC => {
-                self.p &= !PSW_C;
-                0
-            }
-            Operation::CLD => {
-                self.p &= !PSW_D;
-                0
-            }
-            Operation::CLI => {
-                self.p &= !PSW_I;
-                0
-            }
-            Operation::CLV => {
-                self.p &= !PSW_V;
-                0
-            }
-            Operation::CMP => 0,
-            Operation::CPX => 0,
-            Operation::CPY => 0,
-            Operation::DEX => {
-                self.x = self.set_nz(self.x.wrapping_sub(1));
-                0
-            }
-            Operation::DEY => {
-                self.y = self.set_nz(self.y.wrapping_sub(1));
-                0
-            }
-            Operation::EOR => {
-                self.a ^= self.db;
-                self.set_nz(self.a)
-            }
-            Operation::INX => {
-                self.x = self.set_nz(self.x.wrapping_add(1));
-                0
-            }
-            Operation::INY => {
-                self.y = self.set_nz(self.y.wrapping_add(1));
-                0
-            }
-            Operation::KIL => 0,
-            Operation::LAS => 0,
-            Operation::LAX => 0,
-            Operation::LDA => {
-                self.a = db;
-                self.set_nz(db)
-            }
-            Operation::LDX => {
-                self.a = db;
-                self.set_nz(db)
-            }
-            Operation::LDY => {
-                self.a = db;
-                self.set_nz(db)
-            }
-            Operation::NOP => 0,
-            Operation::ORA => {
-                self.a |= self.db;
-                self.set_nz(self.a)
-            }
-            Operation::PHA => self.a,
-            Operation::PHP => self.p,
-            Operation::PLA => {
-                self.a = db;
-                0
-            }
-            Operation::PLP => {
-                self.p = db | PSW_1;
-                0
-            }
-            Operation::SAX => 0,
-            Operation::SBC => 0,
-            Operation::SBX => 0,
-            Operation::SEC => {
-                self.p |= PSW_C;
-                0
-            }
-            Operation::SED => {
-                self.p |= PSW_D;
-                0
-            }
-            Operation::SEI => {
-                self.p |= PSW_I;
-                0
-            }
-            Operation::SHA => 0,
-            Operation::SHX => 0,
-            Operation::SHY => 0,
-            Operation::STA => self.a,
-            Operation::STX => self.x,
-            Operation::STY => self.y,
-            Operation::TAS => 0,
-            Operation::TAX => {
-                self.x = self.a;
-                self.set_nz(self.a)
-            }
-            Operation::TAY => {
-                self.y = self.a;
-                self.set_nz(self.a)
-            }
-            Operation::TSX => {
-                self.x = self.s;
-                0
-            }
-            Operation::TXA => {
-                self.a = self.x;
-                self.set_nz(self.a)
-            }
-            Operation::TXS => {
-                self.s = self.x;
-                0
-            }
-            Operation::TYA => {
-                self.a = self.y;
-                self.set_nz(self.a)
-            }
-            Operation::XAA => 0,
+            Operation::ALR => {}
+            Operation::ANC => {}
+            Operation::AND => self.a = self.set_nz(self.a & self.db),
+            Operation::ARR => {}
+            Operation::BIT => {}
+            Operation::BRK => {}
+            Operation::CLC => self.p &= !PSW_C,
+            Operation::CLD => self.p &= !PSW_D,
+            Operation::CLI => self.p &= !PSW_I,
+            Operation::CLV => self.p &= !PSW_V,
+            Operation::CMP => {}
+            Operation::CPX => {}
+            Operation::CPY => {}
+            Operation::DEX => self.x = self.set_nz(self.x.wrapping_sub(1)),
+            Operation::DEY => self.y = self.set_nz(self.y.wrapping_sub(1)),
+            Operation::EOR => self.a ^= self.set_nz(self.a ^ self.db),
+            Operation::INX => self.x = self.set_nz(self.x.wrapping_add(1)),
+            Operation::INY => self.y = self.set_nz(self.y.wrapping_add(1)),
+            Operation::KIL => {}
+            Operation::LAS => {}
+            Operation::LAX => {}
+            Operation::LDA => self.a = self.set_nz(db),
+            Operation::LDX => self.x = self.set_nz(db),
+            Operation::LDY => self.y = self.set_nz(db),
+            Operation::NOP => (),
+            Operation::ORA => self.a = self.set_nz(self.a | self.db),
+            Operation::PLA => self.a = db,
+            Operation::PLP => self.p = db | PSW_1,
+            Operation::SBC => (),
+            Operation::SBX => (),
+            Operation::SEC => self.p |= PSW_C,
+            Operation::SED => self.p |= PSW_D,
+            Operation::SEI => self.p |= PSW_I,
+            Operation::TAX => self.x = self.set_nz(self.a),
+            Operation::TAY => self.y = self.set_nz(self.a),
+            Operation::TSX => self.x = self.s,
+            Operation::TXA => self.a = self.set_nz(self.x),
+            Operation::TXS => self.s = self.x,
+            Operation::TYA => self.a = self.set_nz(self.y),
+            Operation::XAA => (),
             _ => unreachable!(),
         }
     }
@@ -272,7 +203,7 @@ impl CPU {
         self.p = (self.p & !(PSW_N | PSW_Z)) | (if val == 0 { PSW_Z } else { 0 }) | (val & PSW_N);
         val
     }
-    fn adc(&mut self, value: u8) -> u8 {
+    fn adc(&mut self, value: u8) {
         let oper = value as u16;
         let acc = self.a as u16;
         let carry = (self.p & 1) as u16;
@@ -311,7 +242,6 @@ impl CPU {
             self.p |= (tmp >> 8) as u8;
         }
         self.a = tmp as u8;
-        0
     }
 
     fn det_overflow(&mut self, oper: u16, acc: u16, tmp: u16) {

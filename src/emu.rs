@@ -160,15 +160,18 @@ impl CPU {
             Operation::ANC => {}
             Operation::AND => self.a = self.set_nz(self.a & self.db),
             Operation::ARR => {}
-            Operation::BIT => {}
+            Operation::BIT => {
+                self.p = (self.p & !PSW_V) | (db & PSW_V);
+                self.set_nz(db);
+            }
             Operation::BRK => {}
             Operation::CLC => self.p &= !PSW_C,
             Operation::CLD => self.p &= !PSW_D,
             Operation::CLI => self.p &= !PSW_I,
             Operation::CLV => self.p &= !PSW_V,
-            Operation::CMP => {}
-            Operation::CPX => {}
-            Operation::CPY => {}
+            Operation::CMP => self.cmp(self.a, self.db),
+            Operation::CPX => self.cmp(self.x, self.db),
+            Operation::CPY => self.cmp(self.y, self.db),
             Operation::DEX => self.x = self.set_nz(self.x.wrapping_sub(1)),
             Operation::DEY => self.y = self.set_nz(self.y.wrapping_sub(1)),
             Operation::EOR => self.a ^= self.set_nz(self.a ^ self.db),
@@ -184,7 +187,7 @@ impl CPU {
             Operation::ORA => self.a = self.set_nz(self.a | self.db),
             Operation::PLA => self.a = db,
             Operation::PLP => self.p = db | PSW_1,
-            Operation::SBC => (),
+            Operation::SBC => self.sbc(db),
             Operation::SBX => (),
             Operation::SEC => self.p |= PSW_C,
             Operation::SED => self.p |= PSW_D,
@@ -242,6 +245,39 @@ impl CPU {
             self.p |= (tmp >> 8) as u8;
         }
         self.a = tmp as u8;
+    }
+    fn cmp(&mut self, reg: u8, value: u8) {
+        let tmp = (reg as u16).wrapping_sub(value as u16);
+        if tmp < 0x100 {
+            self.p |= PSW_C;
+        } else {
+            self.p &= !PSW_C;
+        }
+        self.set_nz(tmp as u8);
+    }
+    fn sbc(&mut self, value: u8) {
+        let acc = self.a as u16;
+        let src = value as u16;
+        let borrow = (self.p & 1) as u16 ^ 1;
+
+        let tmp = acc - src - borrow;
+        if (self.p & PSW_D) != 0 {
+            let mut tmp_a = (acc & 0xf).wrapping_sub((src & 0xf) + borrow);
+            if (tmp_a & 0x10) > 0 {
+                tmp_a = ((tmp_a - 6) & 0xf) | ((acc & 0xf0).wrapping_sub((src & 0xf0) + 0x10));
+            } else {
+                tmp_a = (tmp_a & 0xf) | ((acc & 0xf0).wrapping_sub(src & 0xf0));
+            }
+            if (tmp_a & 0x100) == 0x100 {
+                tmp_a -= 0x60;
+            }
+        }
+        self.p = (self.p & !(PSW_V | PSW_C)) | (((acc ^ tmp) & (acc ^ src) & 0x80) as u8 >> 1);
+        if tmp < 0x100 {
+            self.p |= PSW_C;
+        }
+
+        self.a = self.set_nz(tmp as u8)
     }
 
     fn det_overflow(&mut self, oper: u16, acc: u16, tmp: u16) {

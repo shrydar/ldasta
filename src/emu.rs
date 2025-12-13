@@ -261,6 +261,12 @@ impl CPU {
         let borrow = (self.p & 1) as u16 ^ 1;
 
         let tmp = acc - src - borrow;
+        self.p = (self.p & !(PSW_V | PSW_C)) | (((acc ^ tmp) & (acc ^ src) & 0x80) as u8 >> 1);
+        if tmp < 0x100 {
+            self.p |= PSW_C;
+        }
+        self.a = self.set_nz(tmp as u8);
+
         if (self.p & PSW_D) != 0 {
             let mut tmp_a = (acc & 0xf).wrapping_sub((src & 0xf) + borrow);
             if (tmp_a & 0x10) > 0 {
@@ -271,13 +277,8 @@ impl CPU {
             if (tmp_a & 0x100) == 0x100 {
                 tmp_a -= 0x60;
             }
+            self.a = tmp_a as u8
         }
-        self.p = (self.p & !(PSW_V | PSW_C)) | (((acc ^ tmp) & (acc ^ src) & 0x80) as u8 >> 1);
-        if tmp < 0x100 {
-            self.p |= PSW_C;
-        }
-
-        self.a = self.set_nz(tmp as u8)
     }
 
     fn det_overflow(&mut self, oper: u16, acc: u16, tmp: u16) {

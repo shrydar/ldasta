@@ -93,7 +93,7 @@ impl CPU {
             x: 0,
             y: 0,
             p: PSW_1,
-            s: 0,
+            s: 0xff,
 
             latch: 0,
             ptr: 0,

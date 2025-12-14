@@ -51,7 +51,10 @@ fn build_state_machine() -> Result<(), std::io::Error> {
                 code = line[split + 3..]
                     .trim()
                     .to_string()
-                    .replace("end();", "next=0; wa=false; ab=pc;");
+                    .replace("end();", "next=0; wa=false; ab=pc;")
+                    .replace("s-=1;", "s=s.wrapping_sub(1);")
+                    .replace("s+=1;", "s=s.wrapping_add(1);")
+                    .replace("pc+=1;", "pc=pc.wrapping_add(1);");
                 code = re.replace_all(&code, "self.$1").to_string();
                 if code == ";" {
                     code = " ".to_string()

@@ -1,5 +1,6 @@
 use crate::SymbolTable;
 use crate::assembler::{Assembler, preprocess_and_parse};
+use crate::emu::Emu;
 use crate::utils::DataChunk;
 use std::collections::HashMap;
 
@@ -39,3 +40,23 @@ fn smol() {
     assert_eq!(assembled.symbols.get("start"), Some(&0x0800));
 }
 
+#[test]
+fn lorentz() {
+    let path = "/Users/shrydar/c64/tests/lorenz/testsuite-2.15/bin";
+    let load = |test_name: &str| -> DataChunk {
+        let nam = format!("{path}/{}", test_name);
+        crate::utils::read_prg(&nam).unwrap()
+    };
+
+    let test = "staz";
+    let td = load(test);
+    println!("len = {}", td.len());
+    println!("la = {}", td.addr);
+
+    let mut e = Emu::new();
+    e.load(&td);
+    e.jmp(td.addr as u16);
+    for _ in 0..40 {
+        e.step();
+    }
+}

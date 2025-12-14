@@ -315,16 +315,20 @@ impl Emu {
         self.cpu.jmp(address);
     }
     pub fn step(&mut self) {
+        let ompc = self.cpu.mcpc;
         if self.cpu.wa {
             self.mem.data[self.cpu.ab as usize] = self.cpu.db;
+            println!("{:04x} <-  {:02x} ({:3})", self.cpu.ab, self.cpu.db, ompc);
         } else {
             self.cpu.db = self.mem.data[self.cpu.ab as usize];
-            println!("{:04x}: {:02x} (reading)", self.cpu.ab, self.cpu.db);
+            print!("{:04x}  -> {:02x} ({:3})", self.cpu.ab, self.cpu.db, ompc);
+            if ompc == 0 {
+                print!(" {:?}", GRID[self.cpu.db as usize].0);
+            }
+            println!();
         }
 
-        let ompc = self.cpu.mcpc;
         self.cpu.step();
-        println!("{}->{}", ompc, self.cpu.mcpc);
     }
 }
 

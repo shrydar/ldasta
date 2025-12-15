@@ -5,5 +5,6 @@ edition = "2024"
 
 [dependencies]
 nom = "7.1"
+petscii = "0.2.1"
 [build-dependencies]
 regex = "1.12.2"

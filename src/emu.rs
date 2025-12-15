@@ -15,8 +15,8 @@ const PSW_I: u8 = 0x04;
 const PSW_Z: u8 = 0x02;
 const PSW_C: u8 = 0x01;
 
-struct Mem {
-    data: [u8; 65536],
+pub(crate) struct Mem {
+    pub(crate) data: [u8; 65536],
 }
 impl Mem {
     fn new() -> Mem {
@@ -93,7 +93,7 @@ impl CPU {
             x: 0,
             y: 0,
             p: PSW_1,
-            s: 0xff,
+            s: 0xf6,
 
             latch: 0,
             ptr: 0,
@@ -298,14 +298,16 @@ impl CPU {
 include!(concat!(env!("OUT_DIR"), "/state_machine_steps.rs"));
 
 pub struct Emu {
-    mem: Mem,
+    pub(crate) mem: Mem,
     cpu: CPU,
+    verbose: bool,
 }
 impl Emu {
     pub fn new() -> Emu {
         Emu {
             mem: Mem::new(),
             cpu: CPU::new(),
+            verbose: false,
         }
     }
     pub fn load(&mut self, chunk: &DataChunk) {
@@ -314,21 +316,64 @@ impl Emu {
     pub fn jmp(&mut self, address: u16) {
         self.cpu.jmp(address);
     }
+    pub fn set_verbose(&mut self, verbose: bool) {
+        self.verbose = verbose;
+    }
     pub fn step(&mut self) {
         let ompc = self.cpu.mcpc;
         if self.cpu.wa {
             self.mem.data[self.cpu.ab as usize] = self.cpu.db;
-            println!("{:04x} <-  {:02x} ({:3})", self.cpu.ab, self.cpu.db, ompc);
+            if self.verbose {
+                println!("{:04x} <-  {:02x} ({:3})", self.cpu.ab, self.cpu.db, ompc);
+            }
         } else {
             self.cpu.db = self.mem.data[self.cpu.ab as usize];
-            print!("{:04x}  -> {:02x} ({:3})", self.cpu.ab, self.cpu.db, ompc);
-            if ompc == 0 {
-                print!(" {:?}", GRID[self.cpu.db as usize].0);
+            if self.verbose {
+                print!("{:04x}  -> {:02x} ({:3})", self.cpu.ab, self.cpu.db, ompc);
+                if ompc == 0 {
+                    print!(" {:?}", GRID[self.cpu.db as usize].0);
+                    // print!(" {:02x}", self.mem.data[self.cpu.pc as usize]);
+                    print!(" {:02x}", self.mem.data[self.cpu.pc as usize + 1]);
+                    print!(" {:02x}", self.mem.data[self.cpu.pc as usize + 2]);
+                    print!("      A:{:02x}", self.cpu.a);
+                    print!(" X:{:02x}", self.cpu.x);
+                    print!(" Y:{:02x}", self.cpu.y);
+                    print!(" SP:{:02x}", self.cpu.s);
+                    print!(" {}", vec![',', 'N'][(self.cpu.p as usize >> 7) & 1]);
+                    print!(" {}", vec![',', 'V'][(self.cpu.p as usize >> 6) & 1]);
+                    print!(" {}", vec![',', '-'][(self.cpu.p as usize >> 5) & 1]);
+                    print!(" {}", vec![',', 'B'][(self.cpu.p as usize >> 4) & 1]);
+                    print!(" {}", vec![',', 'D'][(self.cpu.p as usize >> 3) & 1]);
+                    print!(" {}", vec![',', 'I'][(self.cpu.p as usize >> 2) & 1]);
+                    print!(" {}", vec![',', 'Z'][(self.cpu.p as usize >> 1) & 1]);
+                    print!(" {}", vec![',', 'C'][(self.cpu.p as usize >> 0) & 1]);
+                }
+                println!();
             }
-            println!();
         }
 
         self.cpu.step();
+    }
+    pub fn istep(&mut self) {
+        loop {
+            self.step();
+            if self.cpu.mcpc == 0 {
+                break;
+            }
+        }
+    }
+    pub fn pc(&self) -> u16 {
+        self.cpu.pc
+    }
+    pub fn acc(&self) -> u8 {
+        self.cpu.a
+    }
+    pub fn set_acc(&mut self, value: u8) {
+        self.cpu.a = value;
+    }
+
+    pub fn poke(&mut self, address: u16, value: u8) {
+        self.mem.data[address as usize] = value;
     }
 }
 

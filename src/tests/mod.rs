@@ -49,7 +49,7 @@ fn lorentz() {
         crate::utils::read_prg(&nam).unwrap()
     };
 
-    let test = "staz";
+    let test = "staz"; // passes
     let td = load(test);
     println!("len = {}", td.len());
     println!("la = {}", td.addr);

@@ -12,7 +12,7 @@ AddressingMode::IMP
   OpCat::RTI
     2  pc           R  ;
     3  m(1,s)       R  s+=1;
-    4  m(1,s)       R  p=db; s+=1;
+    4  m(1,s)       R  p=db|PSW_1; s+=1;
     5  m(1,s)       R  latch=db; s+=1;
     6  m(1,s)       R  pc=m(db,latch); end();
 

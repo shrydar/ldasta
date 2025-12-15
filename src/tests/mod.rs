@@ -123,7 +123,7 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
     let mut print_time = 0;
     let mut last_char = 0;
     for i in 0..limit {
-        let verbose = 9000 <= i && i < 1942;
+        let verbose = 3000 <= e.cycle_counter && e.cycle_counter < 1040;
         e.set_verbose(verbose);
         e.istep();
 
@@ -150,9 +150,9 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
                 } else if c == 0x91 { //cursor up
                 } else {
                     if logstr.len() == 0 {
-                        print_time = i;
+                        print_time = e.cycle_counter;
                     } else {
-                        last_char = i;
+                        last_char = e.cycle_counter;
                     }
                     match PETSCII[c as usize] {
                         Some(s) => logstr = logstr + s.to_string().as_str(),
@@ -160,7 +160,7 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
                     }
                 }
                 // println!(
-                //     "                                   icount = {i:8} putc(${c:02x}) -> {logstr}"
+                //     "                                   icount = {e.cycle_counter:8} putc(${c:02x}) -> {logstr}"
                 // );
             }
             0xe16f => {
@@ -173,13 +173,12 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
                 return LorenzResult::Load(fnam);
             } // load
             0xffe4 => {
-                println!("jcount = {i}");
-                println!("key scan ..");
+                println!("key scan on cycle {}", e.cycle_counter);
                 e.set_acc(3); // scan keyboard
                 return LorenzResult::Fail;
             }
             0x8000 | 0xa474 => {
-                println!("hit trap at {:04x}", e.pc());
+                println!("hit trap at {:04x} on cycle {}", e.pc(), e.cycle_counter);
                 return LorenzResult::Fail;
             }
             _ => {}

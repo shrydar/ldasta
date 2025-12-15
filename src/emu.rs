@@ -178,8 +178,11 @@ impl CPU {
             Operation::AND => self.a = self.set_nz(self.a & self.db),
             Operation::ARR => {}
             Operation::BIT => {
-                self.p = (self.p & !PSW_V) | (db & PSW_V);
-                self.set_nz(db);
+                self.p = self.p & !(PSW_V | PSW_N | PSW_Z);
+                self.p |= db & (PSW_N | PSW_V);
+                if db & self.a == 0 {
+                    self.p |= PSW_Z;
+                }
             }
             Operation::BRK => {}
             Operation::CLC => self.p &= !PSW_C,
@@ -318,6 +321,7 @@ pub struct Emu {
     pub(crate) mem: Mem,
     cpu: CPU,
     verbose: bool,
+    pub(crate) cycle_counter: usize,
 }
 impl Emu {
     pub fn new() -> Emu {
@@ -325,6 +329,7 @@ impl Emu {
             mem: Mem::new(),
             cpu: CPU::new(),
             verbose: false,
+            cycle_counter: 0,
         }
     }
     pub fn load(&mut self, chunk: &DataChunk) {
@@ -341,12 +346,18 @@ impl Emu {
         if self.cpu.wa {
             self.mem.data[self.cpu.ab as usize] = self.cpu.db;
             if self.verbose {
-                println!("{:04x} <-  {:02x} ({:3})", self.cpu.ab, self.cpu.db, ompc);
+                println!(
+                    "{:08}:   {:04x} <-  {:02x} ({:3})",
+                    self.cycle_counter, self.cpu.ab, self.cpu.db, ompc
+                );
             }
         } else {
             self.cpu.db = self.mem.data[self.cpu.ab as usize];
             if self.verbose {
-                print!("{:04x}  -> {:02x} ({:3})", self.cpu.ab, self.cpu.db, ompc);
+                print!(
+                    "{:08}:   {:04x}  -> {:02x} ({:3})",
+                    self.cycle_counter, self.cpu.ab, self.cpu.db, ompc
+                );
                 if ompc == 0 {
                     print!(" {:?}", GRID[self.cpu.db as usize].0);
                     // print!(" {:02x}", self.mem.data[self.cpu.pc as usize]);
@@ -370,6 +381,7 @@ impl Emu {
         }
 
         self.cpu.step();
+        self.cycle_counter += 1;
     }
     pub fn istep(&mut self) {
         loop {

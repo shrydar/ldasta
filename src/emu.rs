@@ -119,15 +119,29 @@ impl CPU {
                 self.set_c(src >> 7);
                 self.set_nz(src << 1)
             }
-            Operation::DCP => src,
+            Operation::DCP => {
+                let res = src.wrapping_sub(1);
+                self.cmp(self.a, res);
+                res
+            }
             Operation::DEC => self.set_nz(src.wrapping_sub(1)),
             Operation::INC => self.set_nz(src.wrapping_add(1)),
-            Operation::ISC => src,
+            Operation::ISC => {
+                let res = src.wrapping_add(1);
+                self.sbc(res);
+                res
+            }
             Operation::LSR => {
                 self.set_c(src & 1);
                 self.set_nz(src >> 1)
             }
-            Operation::RLA => src,
+            Operation::RLA => {
+                let oc = self.p & 1;
+                self.set_c(src >> 7);
+                let res = (src << 1) | oc;
+                self.a = self.set_nz(self.a & res);
+                res
+            }
             Operation::ROL => {
                 let oc = self.p & 1;
                 self.set_c(src >> 7);
@@ -138,9 +152,25 @@ impl CPU {
                 self.set_c(src & 1);
                 self.set_nz((src >> 1) | oc)
             }
-            Operation::RRA => src,
-            Operation::SLO => src,
-            Operation::SRE => src,
+            Operation::RRA => {
+                let oc = (self.p & 1) << 7;
+                self.set_c(src & 1);
+                let res = (src >> 1) | oc;
+                self.adc(res);
+                res
+            }
+            Operation::SLO => {
+                self.set_c(src >> 7);
+                let res = src << 1;
+                self.a = self.set_nz(self.a | res);
+                res
+            }
+            Operation::SRE => {
+                self.set_c(src & 1);
+                let res = src >> 1;
+                self.a = self.set_nz(self.a ^ res);
+                res
+            }
             _ => unreachable!(),
         }
     }

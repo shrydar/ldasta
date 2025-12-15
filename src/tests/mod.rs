@@ -49,21 +49,29 @@ enum LorenzResult {
 #[test]
 fn lorentz() {
     let mut test = "adca".to_string();
+    // let mut test = "brkn".to_string();
 
     for _ in 0..90 {
         let res = lorentz_test(&test, 40000000);
         match res {
-            LorenzResult::Fail => break,
+            LorenzResult::Fail => panic!("lorenz test '{test}' failed"),
             LorenzResult::Timeout(t) => {
                 println!("timeout after {} instructions", t);
                 break;
             }
             LorenzResult::Load(name) => {
-                // println!("load {}", name);
+                if name == "trap17" {
+                    break;
+                }
                 test = name;
             }
         }
     }
+}
+fn hexchars(src: &[u8]) -> String {
+    src.iter()
+        .map(|b| format!("{:02X} ", b))
+        .collect::<String>()
 }
 
 #[allow(dead_code)]
@@ -76,8 +84,35 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
 
     let td = load(test);
 
+    let irq = DataChunk::new(
+        &[
+            0x48, //PHA
+            0x8A, //TXA
+            0x48, //PHA
+            0x98, //TYA
+            0x48, //PHA
+            0xBA, //TSX
+            0xBD, 0x04, 0x01, //LDA    $0104,X
+            0x29, 0x10, //AND    #$10
+            0xF0, 0x03, //BEQ    $FF58
+            0x6C, 0x16, 0x03, //JMP    ($0316)
+            0x6C, 0x14, 0x03, //JMP    ($0314)
+        ],
+        0xff48,
+    );
+
     let mut e = Emu::new();
     e.load(&td);
+    e.load(&irq);
+
+    e.poke(0x0002, 0x00);
+    e.poke(0xA002, 0x00);
+    e.poke(0xA003, 0x80);
+    e.poke(0xFFFE, 0x48);
+    e.poke(0xFFFF, 0xFF);
+    e.poke(0x01FE, 0xFF);
+    e.poke(0x01FF, 0x7F);
+
     e.poke(0xffd2, 0x60); // print
     e.poke(0xe16f, 0x60); // load
     e.poke(0xffe4, 0x60); // scan keyboard
@@ -88,13 +123,21 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
     let mut print_time = 0;
     let mut last_char = 0;
     for i in 0..limit {
-        let verbose = 186000 < i && i < 86403;
+        let verbose = 9000 <= i && i < 1942;
         e.set_verbose(verbose);
         e.istep();
 
-        if i % 5 == 0 && verbose {
-            println!("0x09d0:  {:?}", &e.mem.data[0x09d0..0x09d0 + 6]);
-            println!("0x09d6:  {:?}", &e.mem.data[0x09d6..0x09d6 + 6]);
+        if i % 5 == 7 && verbose {
+            let cs = 0x0962;
+            let cc = cs + 6;
+            println!(
+                "0x{cs:04x}:  {:?}(after)",
+                hexchars(&e.mem.data[cs + 0..cs + 6])
+            );
+            println!(
+                "0x{cc:04x}:  {:?}(right)",
+                hexchars(&e.mem.data[cs + 6..cs + 12])
+            );
         }
         match e.pc() {
             0xffd2 => {
@@ -121,12 +164,9 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
                 // );
             }
             0xe16f => {
-                //      $BB is PETSCII filename address, low byte
-                //      $BC is PETSCII filename address, high byte
-                //      $B7 is PETSCII filename length
-                let flo = e.mem.data[0xbb] as u16;
-                let fhi = e.mem.data[0xbc] as u16;
-                let flen = e.mem.data[0xb7] as usize;
+                let flo = e.mem.data[0xbb] as u16; //      $BB is PETSCII filename address, low byte
+                let fhi = e.mem.data[0xbc] as u16; //      $BC is PETSCII filename address, high byte
+                let flen = e.mem.data[0xb7] as usize; //   $B7 is PETSCII filename length
                 let addr = (flo | (fhi << 8)) as usize;
                 let fnam = petscii::decode(&e.mem.data[addr..addr + flen], flen).to_lowercase();
 
@@ -136,6 +176,7 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
                 println!("jcount = {i}");
                 println!("key scan ..");
                 e.set_acc(3); // scan keyboard
+                return LorenzResult::Fail;
             }
             0x8000 | 0xa474 => {
                 println!("hit trap at {:04x}", e.pc());

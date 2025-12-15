@@ -41,18 +41,40 @@ fn smol() {
     assert_eq!(assembled.symbols.get("start"), Some(&0x0800));
 }
 
+enum LorenzResult {
+    Fail,
+    Load(String),
+    Timeout(usize),
+}
 #[test]
 fn lorentz() {
+    let mut test = "adca".to_string();
+
+    for _ in 0..90 {
+        let res = lorentz_test(&test, 40000000);
+        match res {
+            LorenzResult::Fail => break,
+            LorenzResult::Timeout(t) => {
+                println!("timeout after {} instructions", t);
+                break;
+            }
+            LorenzResult::Load(name) => {
+                // println!("load {}", name);
+                test = name;
+            }
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
     let path = "/Users/shrydar/c64/tests/lorenz/testsuite-2.15/bin";
     let load = |test_name: &str| -> DataChunk {
         let nam = format!("{path}/{}", test_name);
         crate::utils::read_prg(&nam).unwrap()
     };
 
-    let test = "staz"; // passes
     let td = load(test);
-    println!("len = {}", td.len());
-    println!("la = {}", td.addr);
 
     let mut e = Emu::new();
     e.load(&td);
@@ -63,50 +85,65 @@ fn lorentz() {
     e.poke(0xa474, 0x60); // exit
     e.jmp(td.addr as u16);
     let mut logstr = String::new();
-    'timeloop: {
-        for i in 0..4000000 {
-            // e.set_verbose(39 < i && i < 100);
-            e.istep();
+    let mut print_time = 0;
+    let mut last_char = 0;
+    for i in 0..limit {
+        let verbose = 186000 < i && i < 86403;
+        e.set_verbose(verbose);
+        e.istep();
 
-            // if i % 10 == 0 {
-            //     println!("0x08df:  {:?}", &e.mem.data[0x08df..0x08df + 6]);
-            //     println!("0x08e5:  {:?}", &e.mem.data[0x08e5..0x08e5 + 6]);
-            // }
-            match e.pc() {
-                0xffd2 => {
-                    //print
-                    let c = e.acc();
-                    if c == 0x0d {
-                        println!("{}", logstr);
-                        logstr = String::new();
-                    } else if c == 0x91 { //cursor up
-                    } else {
-                        match PETSCII[c as usize] {
-                            Some(s) => logstr = logstr + s.to_string().as_str(),
-                            None => logstr = logstr + format!("[{:02x}]", c).as_str(),
-                        }
-                    }
-                    println!(
-                        "                                   icount = {i:8} putc(${c:02x}) -> {logstr}"
-                    );
-                }
-                0xe16f => {
-                    println!("icount = {i}");
-                    println!("load next..");
-                    break 'timeloop;
-                } // load
-                0xffe4 => {
-                    println!("icount = {i}");
-                    println!("key scan ..");
-                    e.set_acc(3); // scan keyboard
-                    break 'timeloop;
-                }
-                0x8000 => break 'timeloop, // exit
-                0xa474 => break 'timeloop, // exit
-                _ => {}
-            }
+        if i % 5 == 0 && verbose {
+            println!("0x09d0:  {:?}", &e.mem.data[0x09d0..0x09d0 + 6]);
+            println!("0x09d6:  {:?}", &e.mem.data[0x09d6..0x09d6 + 6]);
         }
-        println!("{:}", logstr);
-        println!("timeout");
+        match e.pc() {
+            0xffd2 => {
+                let c = e.acc();
+                if c == 0x0d {
+                    if print_time != 0 {
+                        println!("{:80} t={print_time:8}..{last_char}", logstr);
+                    }
+                    logstr = String::new();
+                } else if c == 0x91 { //cursor up
+                } else {
+                    if logstr.len() == 0 {
+                        print_time = i;
+                    } else {
+                        last_char = i;
+                    }
+                    match PETSCII[c as usize] {
+                        Some(s) => logstr = logstr + s.to_string().as_str(),
+                        None => logstr = logstr + format!("[{:02x}]", c).as_str(),
+                    }
+                }
+                // println!(
+                //     "                                   icount = {i:8} putc(${c:02x}) -> {logstr}"
+                // );
+            }
+            0xe16f => {
+                //      $BB is PETSCII filename address, low byte
+                //      $BC is PETSCII filename address, high byte
+                //      $B7 is PETSCII filename length
+                let flo = e.mem.data[0xbb] as u16;
+                let fhi = e.mem.data[0xbc] as u16;
+                let flen = e.mem.data[0xb7] as usize;
+                let addr = (flo | (fhi << 8)) as usize;
+                let fnam = petscii::decode(&e.mem.data[addr..addr + flen], flen).to_lowercase();
+
+                return LorenzResult::Load(fnam);
+            } // load
+            0xffe4 => {
+                println!("jcount = {i}");
+                println!("key scan ..");
+                e.set_acc(3); // scan keyboard
+            }
+            0x8000 | 0xa474 => {
+                println!("hit trap at {:04x}", e.pc());
+                return LorenzResult::Fail;
+            }
+            _ => {}
+        }
     }
+    println!("{:80} t={print_time:8}..{last_char}", logstr);
+    LorenzResult::Timeout(limit)
 }

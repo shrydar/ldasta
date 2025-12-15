@@ -160,8 +160,8 @@ AddressingMode::ABY
 AddressingMode::REL
   OpCat::Branch
     2  pc           R  pc+=1; latch=db; if wval()==0 {end();}
-    3  pc           R  if qm(pc,latch)==qs(ptr,latch) {pc=qs(ptr,latch); end();} else
-    4  qm(pc,latch) R  pc=qs(ptr,latch); end();
+    3  pc           R  if qm(pc,latch)==qs(pc,latch) {pc=qs(pc,latch); end();} else
+    4  qm(pc,latch) R  pc=qs(pc,latch); end();
 
 AddressingMode::IZX
   OpCat::Read

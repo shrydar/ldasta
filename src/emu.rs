@@ -8,7 +8,7 @@ use std::collections::HashMap;
 const PSW_N: u8 = 0x80;
 const PSW_V: u8 = 0x40;
 const PSW_1: u8 = 0x20;
-const _PSW_B: u8 = 0x10;
+const PSW_B: u8 = 0x10;
 
 const PSW_D: u8 = 0x08;
 const PSW_I: u8 = 0x04;
@@ -139,7 +139,7 @@ impl CPU {
             Operation::BVC => PSW_V & !self.p,
             Operation::BVS => PSW_V & self.p,
             Operation::PHA => self.a,
-            Operation::PHP => self.p,
+            Operation::PHP => self.p | PSW_B,
             Operation::SAX => self.a & self.x,
             Operation::SHA => 0, // TODO - yellow group
             Operation::SHX => 0, // TODO - yellow group

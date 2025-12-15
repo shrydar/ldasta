@@ -75,7 +75,6 @@ pub fn pack16(addr: Address) -> Vec<u8> {
 pub fn read_prg(fnam: &str) -> Result<DataChunk, io::Error> {
     let v = std::fs::read(fnam)?;
     let chunk = DataChunk::from_prg_contents(&v);
-    println!("{} read from {}", chunk, fnam);
     Ok(chunk)
 }
 

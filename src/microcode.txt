@@ -4,8 +4,8 @@ AddressingMode::IMP
   OpCat::Break
     2  pc           R  pc+=1; db=(pc>>8) as u8;
     3  m(1,s)       W  db=pc as u8; s-=1;
-    4  m(1,s)       W  db=p|0x30; s-=1;
-    5  m(1,s)       W  p=p|0x0C;
+    4  m(1,s)       W  db=p|0x30; p=p|0x04; s-=1;
+    5  m(1,s)       W  s-=1;
     6  0xFFFE       R  latch=db;
     7  0xFFFF       R  pc=m(db,latch); end();
 

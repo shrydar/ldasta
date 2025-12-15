@@ -184,7 +184,7 @@ AddressingMode::IZX
     2  pc           R  pc+=1; ptr=db as u16;
     3  ptr          R  ;
     4  qm(ptr,x)    R  latch=db;
-    5  qm(ab,1)     R  ptr=m(db,latch);
+    5  qm(ab,1)     R  ptr=m(db,latch);db=wval();
     6  ptr          W  end();
 
 AddressingMode::IZY

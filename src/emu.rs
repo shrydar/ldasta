@@ -214,7 +214,7 @@ impl CPU {
             Operation::SEI => self.p |= PSW_I,
             Operation::TAX => self.x = self.set_nz(self.a),
             Operation::TAY => self.y = self.set_nz(self.a),
-            Operation::TSX => self.x = self.s,
+            Operation::TSX => self.x = self.set_nz(self.s),
             Operation::TXA => self.a = self.set_nz(self.x),
             Operation::TXS => self.s = self.x,
             Operation::TYA => self.a = self.set_nz(self.y),

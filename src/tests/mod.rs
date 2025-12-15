@@ -160,7 +160,8 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
                     }
                 }
                 // println!(
-                //     "                                   icount = {e.cycle_counter:8} putc(${c:02x}) -> {logstr}"
+                //     "                                   icount = {:8} putc(${c:02x}) -> {logstr}",
+                //     e.cycle_counter
                 // );
             }
             0xe16f => {

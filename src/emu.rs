@@ -194,7 +194,7 @@ impl CPU {
             Operation::CPY => self.cmp(self.y, self.db),
             Operation::DEX => self.x = self.set_nz(self.x.wrapping_sub(1)),
             Operation::DEY => self.y = self.set_nz(self.y.wrapping_sub(1)),
-            Operation::EOR => self.a ^= self.set_nz(self.a ^ self.db),
+            Operation::EOR => self.a = self.set_nz(self.a ^ self.db),
             Operation::INX => self.x = self.set_nz(self.x.wrapping_add(1)),
             Operation::INY => self.y = self.set_nz(self.y.wrapping_add(1)),
             Operation::KIL => {}
@@ -205,7 +205,7 @@ impl CPU {
             Operation::LDY => self.y = self.set_nz(db),
             Operation::NOP => (),
             Operation::ORA => self.a = self.set_nz(self.a | self.db),
-            Operation::PLA => self.a = db,
+            Operation::PLA => self.a = self.set_nz(db),
             Operation::PLP => self.p = db | PSW_1,
             Operation::SBC => self.sbc(db),
             Operation::SBX => (),

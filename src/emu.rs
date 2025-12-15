@@ -109,18 +109,35 @@ impl CPU {
         self.ab = address;
         self.wa = false;
     }
+    fn set_c(&mut self, c: u8) {
+        self.p = (self.p & !PSW_C) | (c & PSW_C);
+    }
     fn modify(&mut self, src: u8) -> u8 {
         let op = GRID[self.opcode as usize].0;
         match op {
-            Operation::ASL => src,
+            Operation::ASL => {
+                self.set_c(src >> 7);
+                self.set_nz(src << 1)
+            }
             Operation::DCP => src,
             Operation::DEC => self.set_nz(src.wrapping_sub(1)),
             Operation::INC => self.set_nz(src.wrapping_add(1)),
             Operation::ISC => src,
-            Operation::LSR => src,
+            Operation::LSR => {
+                self.set_c(src & 1);
+                self.set_nz(src >> 1)
+            }
             Operation::RLA => src,
-            Operation::ROL => src,
-            Operation::ROR => src,
+            Operation::ROL => {
+                let oc = self.p & 1;
+                self.set_c(src >> 7);
+                self.set_nz((src << 1) | oc)
+            }
+            Operation::ROR => {
+                let oc = (self.p & 1) << 7;
+                self.set_c(src & 1);
+                self.set_nz((src >> 1) | oc)
+            }
             Operation::RRA => src,
             Operation::SLO => src,
             Operation::SRE => src,
@@ -260,7 +277,7 @@ impl CPU {
         let src = value as u16;
         let borrow = (self.p & 1) as u16 ^ 1;
 
-        let tmp = acc - src - borrow;
+        let tmp = acc.wrapping_sub(src + borrow);
         self.p = (self.p & !(PSW_V | PSW_C)) | (((acc ^ tmp) & (acc ^ src) & 0x80) as u8 >> 1);
         if tmp < 0x100 {
             self.p |= PSW_C;

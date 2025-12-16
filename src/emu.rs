@@ -204,21 +204,21 @@ impl CPU {
     fn operation(&mut self) {
         let op = GRID[self.opcode as usize].0;
         let mode = GRID[self.opcode as usize].1;
-        let mut db = self.db;
+        let mut operand = self.db;
         match op {
-            Operation::ADC => self.adc(db),
+            Operation::ADC => self.adc(operand),
             Operation::ALR => {
-                let res = self.a & db;
+                let res = self.a & operand;
                 self.set_c(res & 1);
                 self.a = self.set_nz(res >> 1);
             }
             Operation::ANC => {}
-            Operation::AND => self.a = self.set_nz(self.a & db),
-            Operation::ARR => self.arr(db),
+            Operation::AND => self.a = self.set_nz(self.a & operand),
+            Operation::ARR => self.arr(operand),
             Operation::BIT => {
                 self.p = self.p & !(PSW_V | PSW_N | PSW_Z);
-                self.p |= db & (PSW_N | PSW_V);
-                if db & self.a == 0 {
+                self.p |= operand & (PSW_N | PSW_V);
+                if operand & self.a == 0 {
                     self.p |= PSW_Z;
                 }
             }
@@ -227,31 +227,31 @@ impl CPU {
             Operation::CLD => self.p &= !PSW_D,
             Operation::CLI => self.p &= !PSW_I,
             Operation::CLV => self.p &= !PSW_V,
-            Operation::CMP => self.cmp(self.a, self.db),
-            Operation::CPX => self.cmp(self.x, self.db),
-            Operation::CPY => self.cmp(self.y, self.db),
+            Operation::CMP => self.cmp(self.a, operand),
+            Operation::CPX => self.cmp(self.x, operand),
+            Operation::CPY => self.cmp(self.y, operand),
             Operation::DEX => self.x = self.set_nz(self.x.wrapping_sub(1)),
             Operation::DEY => self.y = self.set_nz(self.y.wrapping_sub(1)),
-            Operation::EOR => self.a = self.set_nz(self.a ^ self.db),
+            Operation::EOR => self.a = self.set_nz(self.a ^ operand),
             Operation::INX => self.x = self.set_nz(self.x.wrapping_add(1)),
             Operation::INY => self.y = self.set_nz(self.y.wrapping_add(1)),
             Operation::KIL => {}
             Operation::LAS => {}
             Operation::LAX => {
                 if mode == AddressingMode::IMM {
-                    db &= self.a | LAX_MAGIC;
+                    operand &= self.a | LAX_MAGIC;
                 }
-                self.a = self.set_nz(db);
+                self.a = self.set_nz(operand);
                 self.x = self.a;
             }
-            Operation::LDA => self.a = self.set_nz(db),
-            Operation::LDX => self.x = self.set_nz(db),
-            Operation::LDY => self.y = self.set_nz(db),
+            Operation::LDA => self.a = self.set_nz(operand),
+            Operation::LDX => self.x = self.set_nz(operand),
+            Operation::LDY => self.y = self.set_nz(operand),
             Operation::NOP => (),
-            Operation::ORA => self.a = self.set_nz(self.a | self.db),
-            Operation::PLA => self.a = self.set_nz(db),
-            Operation::PLP => self.p = db | PSW_1,
-            Operation::SBC => self.sbc(db),
+            Operation::ORA => self.a = self.set_nz(self.a | operand),
+            Operation::PLA => self.a = self.set_nz(operand),
+            Operation::PLP => self.p = operand | PSW_1,
+            Operation::SBC => self.sbc(operand),
             Operation::SBX => (),
             Operation::SEC => self.p |= PSW_C,
             Operation::SED => self.p |= PSW_D,
@@ -262,7 +262,7 @@ impl CPU {
             Operation::TXA => self.a = self.set_nz(self.x),
             Operation::TXS => self.s = self.x,
             Operation::TYA => self.a = self.set_nz(self.y),
-            Operation::XAA => self.a = self.set_nz((self.a | ANE_MAGIC) & self.x & db),
+            Operation::XAA => self.a = self.set_nz((self.a | ANE_MAGIC) & self.x & operand),
             _ => unreachable!(),
         }
     }

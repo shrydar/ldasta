@@ -22,6 +22,7 @@ pub enum OpCat {
     Read,
     RMW,
     Write,
+    Yellow, // like write, but does the address fuckery for the yellow group of unintendeds
     Break,
     RTI,
     Push,
@@ -366,7 +367,7 @@ pub(crate) const GRID: [(Operation, AddressingMode, OpCat); 256] = [
     (Operation::BCC, AddressingMode::REL, OpCat::Branch), // BCC rel
     (Operation::STA, AddressingMode::IZY, OpCat::Write), // STA ind,Y
     (Operation::KIL, AddressingMode::IMP, OpCat::Misc),  // JAM
-    (Operation::SHA, AddressingMode::IZY, OpCat::Write), // SHA ind,Y
+    (Operation::SHA, AddressingMode::IZY, OpCat::Yellow), // SHA ind,Y
     (Operation::STY, AddressingMode::ZPX, OpCat::Write), // STY zpg,X
     (Operation::STA, AddressingMode::ZPX, OpCat::Write), // STA zpg,X
     (Operation::STX, AddressingMode::ZPY, OpCat::Write), // STX zpg,Y
@@ -374,11 +375,11 @@ pub(crate) const GRID: [(Operation, AddressingMode, OpCat); 256] = [
     (Operation::TYA, AddressingMode::IMP, OpCat::Misc),  // TYA impl
     (Operation::STA, AddressingMode::ABY, OpCat::Write), // STA abs,Y
     (Operation::TXS, AddressingMode::IMP, OpCat::Misc),  // TXS impl
-    (Operation::TAS, AddressingMode::ABY, OpCat::Write), // TAS abs,Y
-    (Operation::SHY, AddressingMode::ABX, OpCat::Write), // SHY abs,X
+    (Operation::TAS, AddressingMode::ABY, OpCat::Yellow), // TAS abs,Y
+    (Operation::SHY, AddressingMode::ABX, OpCat::Yellow), // SHY abs,X
     (Operation::STA, AddressingMode::ABX, OpCat::Write), // STA abs,X
-    (Operation::SHX, AddressingMode::ABY, OpCat::Write), // SHX abs,Y
-    (Operation::SHA, AddressingMode::ABY, OpCat::Write), // SHA abs,Y
+    (Operation::SHX, AddressingMode::ABY, OpCat::Yellow), // SHX abs,Y
+    (Operation::SHA, AddressingMode::ABY, OpCat::Yellow), // SHA abs,Y
     (Operation::LDY, AddressingMode::IMM, OpCat::Read),  // LDY #
     (Operation::LDA, AddressingMode::IZX, OpCat::Read),  // LDA X,ind
     (Operation::LDX, AddressingMode::IMM, OpCat::Read),  // LDX #

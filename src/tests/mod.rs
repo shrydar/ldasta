@@ -54,7 +54,7 @@ fn lorentz() {
     for _ in 0..90 {
         let res = lorentz_test(&test, 40000000);
         match res {
-            LorenzResult::Fail => panic!("lorenz test '{test}' failed"),
+            LorenzResult::Fail => panic!("lorenz test '{test}' failed after {i} passed"),
             LorenzResult::Timeout(t) => {
                 println!("timeout after {} instructions", t);
                 break;

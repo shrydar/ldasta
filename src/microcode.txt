@@ -136,6 +136,12 @@ AddressingMode::ABX
     4  qm(ptr,x)    R  db=wval();
     5  qu(ptr,x)    W  end();
 
+  OpCat::Yellow
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(db,latch);
+    4  qm(ptr,x)    R  db=wval();
+    5  qy(ptr,x,db) W  end();
+
 AddressingMode::ABY
   OpCat::Read
     2  pc           R  pc+=1; latch=db;
@@ -156,6 +162,12 @@ AddressingMode::ABY
     3  pc           R  pc+=1; ptr=m(db,latch);
     4  qm(ptr,y)    R  db=wval();
     5  qu(ptr,y)    W  end();
+
+  OpCat::Yellow
+    2  pc           R  pc+=1; latch=db;
+    3  pc           R  pc+=1; ptr=m(db,latch);
+    4  qm(ptr,y)    R  db=wval();
+    5  qy(ptr,y,db) W  end();
 
 AddressingMode::REL
   OpCat::Branch
@@ -210,6 +222,13 @@ AddressingMode::IZY
     4  qm(ptr,1)    R  ptr=m(db,latch);
     5  qm(ptr,y)    R  db=wval();
     6  qu(ptr,y)    W  end();
+
+  OpCat::Yellow
+    2  pc           R  pc+=1; ptr=db as u16;
+    3  ptr          R  latch=db;
+    4  qm(ptr,1)    R  ptr=m(db,latch);
+    5  qm(ptr,y)    R  db=wval();
+    6  qy(ptr,y,db) W  end();
 
 AddressingMode::IND
   OpCat::Branch

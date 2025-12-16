@@ -82,6 +82,14 @@ fn qs(ptr: u16, x: u8) -> u16 {
 fn qu(ptr: u16, x: u8) -> u16 {
     ptr.wrapping_add(x as u16)
 }
+fn qy(ptr: u16, x: u8, db: u8) -> u16 {
+    let mut res = ptr.wrapping_add(x as u16);
+    let m = m(db, 0xff);
+    if (res & 0xff00) != (ptr & 0xff00) {
+        res &= m;
+    }
+    res
+}
 impl CPU {
     fn new() -> CPU {
         let decode_mapping = gen_decode_mapping();
@@ -191,13 +199,17 @@ impl CPU {
             Operation::PHA => self.a,
             Operation::PHP => self.p | PSW_B,
             Operation::SAX => self.a & self.x,
-            Operation::SHA => 0, // TODO - yellow group
-            Operation::SHX => 0, // TODO - yellow group
-            Operation::SHY => 0, // TODO - yellow group
+            Operation::SHA => self.x & self.a & ((self.ptr >> 8) as u8).wrapping_add(1),
+            Operation::SHX => self.x & ((self.ptr >> 8) as u8).wrapping_add(1), // TODO, DMA fixup
+            Operation::SHY => self.y & ((self.ptr >> 8) as u8).wrapping_add(1),
             Operation::STA => self.a,
             Operation::STX => self.x,
             Operation::STY => self.y,
-            Operation::TAS => 0, // TODO - yellow group
+            Operation::TAS => {
+                // TODO, DMA fixup
+                self.s = self.a & self.x;
+                self.a & self.x & ((self.ptr >> 8) as u8).wrapping_add(1)
+            }
             _ => unreachable!(),
         }
     }

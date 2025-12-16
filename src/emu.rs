@@ -224,7 +224,10 @@ impl CPU {
                 self.set_c(res & 1);
                 self.a = self.set_nz(res >> 1);
             }
-            Operation::ANC => {}
+            Operation::ANC => {
+                self.a = self.set_nz(self.a & operand);
+                self.set_c(self.a >> 7);
+            }
             Operation::AND => self.a = self.set_nz(self.a & operand),
             Operation::ARR => self.arr(operand),
             Operation::BIT => {
@@ -248,7 +251,11 @@ impl CPU {
             Operation::INX => self.x = self.set_nz(self.x.wrapping_add(1)),
             Operation::INY => self.y = self.set_nz(self.y.wrapping_add(1)),
             Operation::KIL => {}
-            Operation::LAS => {}
+            Operation::LAS => {
+                self.a = self.set_nz(self.s & operand);
+                self.x = self.a;
+                self.s = self.a;
+            }
             Operation::LAX => {
                 if mode == AddressingMode::IMM {
                     operand &= self.a | LAX_MAGIC;

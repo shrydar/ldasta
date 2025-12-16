@@ -15,6 +15,9 @@ const PSW_I: u8 = 0x04;
 const PSW_Z: u8 = 0x02;
 const PSW_C: u8 = 0x01;
 
+const ANE_MAGIC: u8 = 0xee;
+const LAX_MAGIC: u8 = 0xee;
+
 pub(crate) struct Mem {
     pub(crate) data: [u8; 65536],
 }
@@ -200,13 +203,18 @@ impl CPU {
     }
     fn operation(&mut self) {
         let op = GRID[self.opcode as usize].0;
-        let db = self.db;
+        let mode = GRID[self.opcode as usize].1;
+        let mut db = self.db;
         match op {
-            Operation::ADC => self.adc(self.db),
-            Operation::ALR => {}
+            Operation::ADC => self.adc(db),
+            Operation::ALR => {
+                let res = self.a & db;
+                self.set_c(res & 1);
+                self.a = self.set_nz(res >> 1);
+            }
             Operation::ANC => {}
-            Operation::AND => self.a = self.set_nz(self.a & self.db),
-            Operation::ARR => {}
+            Operation::AND => self.a = self.set_nz(self.a & db),
+            Operation::ARR => self.arr(db),
             Operation::BIT => {
                 self.p = self.p & !(PSW_V | PSW_N | PSW_Z);
                 self.p |= db & (PSW_N | PSW_V);
@@ -229,7 +237,13 @@ impl CPU {
             Operation::INY => self.y = self.set_nz(self.y.wrapping_add(1)),
             Operation::KIL => {}
             Operation::LAS => {}
-            Operation::LAX => {}
+            Operation::LAX => {
+                if mode == AddressingMode::IMM {
+                    db &= self.a | LAX_MAGIC;
+                }
+                self.a = self.set_nz(db);
+                self.x = self.a;
+            }
             Operation::LDA => self.a = self.set_nz(db),
             Operation::LDX => self.x = self.set_nz(db),
             Operation::LDY => self.y = self.set_nz(db),
@@ -248,7 +262,7 @@ impl CPU {
             Operation::TXA => self.a = self.set_nz(self.x),
             Operation::TXS => self.s = self.x,
             Operation::TYA => self.a = self.set_nz(self.y),
-            Operation::XAA => (),
+            Operation::XAA => self.a = self.set_nz((self.a | ANE_MAGIC) & self.x & db),
             _ => unreachable!(),
         }
     }
@@ -329,6 +343,25 @@ impl CPU {
             }
             self.a = tmp_a as u8
         }
+    }
+    fn arr(&mut self, mut oper: u8) {
+        oper &= self.a;
+        let mut res = self.set_nz((self.p << 7) | (oper >> 1));
+        self.p &= !(PSW_V | PSW_C);
+        self.p |= (res ^ oper) & PSW_V;
+
+        if (self.p & PSW_D) != 0 {
+            if (oper & 0xf) > 0x5 - (oper & 0x1) {
+                res = (res & 0xf0) | (res.wrapping_add(0x6) & 0xf);
+            }
+            if (oper & 0xf0) > 0x50 - (oper & 0x10) {
+                res = (res & 0x0f) | (res.wrapping_add(0x60) & 0xf0);
+                self.p |= PSW_C;
+            }
+        } else {
+            self.p |= (res >> 6) & 1;
+        }
+        self.a = res;
     }
 
     fn det_overflow(&mut self, oper: u16, acc: u16, tmp: u16) {

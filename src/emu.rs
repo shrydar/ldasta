@@ -227,9 +227,9 @@ impl CPU {
             Operation::CLD => self.p &= !PSW_D,
             Operation::CLI => self.p &= !PSW_I,
             Operation::CLV => self.p &= !PSW_V,
-            Operation::CMP => self.cmp(self.a, operand),
-            Operation::CPX => self.cmp(self.x, operand),
-            Operation::CPY => self.cmp(self.y, operand),
+            Operation::CMP => _ = self.cmp(self.a, operand),
+            Operation::CPX => _ = self.cmp(self.x, operand),
+            Operation::CPY => _ = self.cmp(self.y, operand),
             Operation::DEX => self.x = self.set_nz(self.x.wrapping_sub(1)),
             Operation::DEY => self.y = self.set_nz(self.y.wrapping_sub(1)),
             Operation::EOR => self.a = self.set_nz(self.a ^ operand),
@@ -252,7 +252,7 @@ impl CPU {
             Operation::PLA => self.a = self.set_nz(operand),
             Operation::PLP => self.p = operand | PSW_1,
             Operation::SBC => self.sbc(operand),
-            Operation::SBX => (),
+            Operation::SBX => self.x = self.cmp(self.a & self.x, operand),
             Operation::SEC => self.p |= PSW_C,
             Operation::SED => self.p |= PSW_D,
             Operation::SEI => self.p |= PSW_I,
@@ -310,14 +310,14 @@ impl CPU {
         }
         self.a = tmp as u8;
     }
-    fn cmp(&mut self, reg: u8, value: u8) {
+    fn cmp(&mut self, reg: u8, value: u8) -> u8 {
         let tmp = (reg as u16).wrapping_sub(value as u16);
         if tmp < 0x100 {
             self.p |= PSW_C;
         } else {
             self.p &= !PSW_C;
         }
-        self.set_nz(tmp as u8);
+        self.set_nz(tmp as u8) // return result of subtraction for use by SBX
     }
     fn sbc(&mut self, value: u8) {
         let acc = self.a as u16;

@@ -48,10 +48,10 @@ enum LorenzResult {
 }
 #[test]
 fn lorentz() {
-    let mut test = "adca".to_string();
-    // let mut test = "brkn".to_string();
+    let start = std::time::Instant::now();
+    let mut test = "ldab".to_string(); // official start
 
-    for _ in 0..90 {
+    for i in 0..300 {
         let res = lorentz_test(&test, 40000000);
         match res {
             LorenzResult::Fail => panic!("lorenz test '{test}' failed after {i} passed"),
@@ -60,13 +60,16 @@ fn lorentz() {
                 break;
             }
             LorenzResult::Load(name) => {
-                if name == "trap17" {
+                if name == "trap1" {
+                    println!("{} tests passed", i + 1);
                     break;
                 }
                 test = name;
             }
         }
     }
+    let duration = start.elapsed();
+    println!("lorenz test took {:?}", duration);
 }
 fn hexchars(src: &[u8]) -> String {
     src.iter()

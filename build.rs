@@ -19,7 +19,7 @@ fn build_state_machine() -> Result<(), std::io::Error> {
     let mut subheading = String::new();
 
     writeln!(switch, "impl CPU {{")?;
-    writeln!(switch, " fn step(&mut self) {{")?;
+    writeln!(switch, " pub fn step(&mut self) {{")?;
     writeln!(switch, "   let mut next = self.mcpc+1;")?;
     writeln!(switch, "   assert!(self.mcpc<STATE_MAX);")?;
     writeln!(switch, "   match self.mcpc {{")?;
@@ -76,6 +76,7 @@ fn build_state_machine() -> Result<(), std::io::Error> {
     writeln!(switch, "   self.mcpc=next;")?;
     writeln!(switch, "  }}")?;
     writeln!(switch, "}}")?;
+    writeln!(dest, "use crate::opcodes::OpCat;")?;
     writeln!(
         dest,
         "const MICROCODE_SEQUENCE_STARTS:[(AddressingMode,OpCat,usize);{}]=[",
@@ -90,16 +91,6 @@ fn build_state_machine() -> Result<(), std::io::Error> {
 }
 
 fn main() {
-    let out_dir = env::var_os("OUT_DIR").unwrap();
-    let dest_path = Path::new(&out_dir).join("hello.rs");
-    fs::write(
-        &dest_path,
-        "pub fn message() -> &'static str {
-            \"Hello, World!\"
-        }
-        ",
-    )
-    .unwrap();
     build_state_machine().unwrap();
 
     println!("cargo::rerun-if-changed=build.rs");

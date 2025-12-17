@@ -327,13 +327,12 @@ impl CPU {
         self.a = tmp as u8;
     }
     fn cmp(&mut self, reg: u8, value: u8) -> u8 {
-        let tmp = (reg as u16).wrapping_sub(value as u16);
-        if tmp < 0x100 {
+        if reg >= value {
             self.p |= PSW_C;
         } else {
             self.p &= !PSW_C;
         }
-        self.set_nz(tmp as u8) // return result of subtraction for use by SBX
+        self.set_nz(reg.wrapping_sub(value)) // return result of subtraction for use by SBX
     }
     fn sbc(&mut self, value: u8) {
         let acc = self.a as u16;

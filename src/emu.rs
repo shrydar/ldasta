@@ -206,8 +206,7 @@ impl CPU {
             Operation::STX => self.x,
             Operation::STY => self.y,
             Operation::TAS => {
-                // TODO, DMA fixup
-                self.s = self.a & self.x;
+                self.s = self.a & self.x; // TODO, DMA fixup
                 self.a & self.x & ((self.ptr >> 8) as u8).wrapping_add(1)
             }
             _ => unreachable!(),
@@ -237,7 +236,6 @@ impl CPU {
                     self.p |= PSW_Z;
                 }
             }
-            Operation::BRK => {}
             Operation::CLC => self.p &= !PSW_C,
             Operation::CLD => self.p &= !PSW_D,
             Operation::CLI => self.p &= !PSW_I,
@@ -250,7 +248,6 @@ impl CPU {
             Operation::EOR => self.a = self.set_nz(self.a ^ operand),
             Operation::INX => self.x = self.set_nz(self.x.wrapping_add(1)),
             Operation::INY => self.y = self.set_nz(self.y.wrapping_add(1)),
-            Operation::KIL => {}
             Operation::LAS => {
                 self.a = self.set_nz(self.s & operand);
                 self.x = self.a;
@@ -266,7 +263,7 @@ impl CPU {
             Operation::LDA => self.a = self.set_nz(operand),
             Operation::LDX => self.x = self.set_nz(operand),
             Operation::LDY => self.y = self.set_nz(operand),
-            Operation::NOP => (),
+            Operation::NOP => {}
             Operation::ORA => self.a = self.set_nz(self.a | operand),
             Operation::PLA => self.a = self.set_nz(operand),
             Operation::PLP => self.p = operand | PSW_1,
@@ -384,11 +381,7 @@ impl CPU {
     }
 
     fn det_overflow(&mut self, oper: u16, acc: u16, tmp: u16) {
-        if 0 == ((acc ^ oper) & 0x80) && 0 != ((acc ^ tmp) & 0x80) {
-            self.p |= PSW_V
-        } else {
-            self.p &= !PSW_V
-        };
+        self.p = (self.p & !PSW_V) | (((acc ^ tmp) & (oper ^ tmp) & 0x80) as u8 >> 1);
     }
 
     fn decode(&mut self) -> usize {

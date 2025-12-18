@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+cpu-time = "1.0.0"
 nom = "7.1"
 petscii = "0.2.1"
 [build-dependencies]

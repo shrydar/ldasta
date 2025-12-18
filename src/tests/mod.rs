@@ -71,6 +71,44 @@ fn lorentz() {
     let duration = start.elapsed();
     println!("lorenz test took {:?}", duration);
 }
+
+#[test]
+fn adctest() {
+    {
+        let res = lorentz_test(&"adcb", 40000000);
+        match res {
+            LorenzResult::Fail => panic!("lorenz test 'adcb' failed "),
+            LorenzResult::Timeout(t) => {
+                println!("timeout after {} instructions", t);
+            }
+            LorenzResult::Load(_) => {}
+        }
+    }
+    {
+        time_imm(0x69); // adc#
+        // time_imm(0xe9); // sbc#
+        // time_imm(0x6b); // arr#
+    }
+}
+
+use cpu_time::ProcessTime;
+fn time_imm(op: u8) {
+    let mut e = Emu::new();
+    e.cpu.p |= 8;
+    for ha in 0..0x8000 {
+        let rv = ((ha * 123 + ha * ha * 37 + 129) >> 3) as u8;
+        e.mem.data[ha * 2] = op;
+        e.mem.data[ha * 2 + 1] = rv;
+    }
+    let start = ProcessTime::now();
+    for _ in 0..100_000_000 {
+        e.step();
+    }
+    println!("time_imm(0x{op:02x}) took {:?}", start.elapsed());
+    println!("{}", e.cpu.rstate());
+    println!();
+}
+
 fn hexchars(src: &[u8]) -> String {
     src.iter()
         .map(|b| format!("{:02X} ", b))

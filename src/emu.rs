@@ -38,7 +38,7 @@ pub struct CPU {
 
 pub struct Emu {
     pub(crate) mem: Mem,
-    cpu: CPU,
+    pub(crate) cpu: CPU,
     verbose: bool,
     pub(crate) cycle_counter: usize,
 }

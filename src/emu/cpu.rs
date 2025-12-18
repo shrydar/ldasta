@@ -355,11 +355,11 @@ impl CPU {
         self.p |= (res ^ oper) & PSW_V;
 
         if (self.p & PSW_D) != 0 {
-            if (oper & 0xf) > 0x5 - (oper & 0x1) {
+            if (oper & 0xf) >= 0x5 {
                 res = (res & 0xf0) | (res.wrapping_add(0x6) & 0xf);
             }
-            if (oper & 0xf0) > 0x50 - (oper & 0x10) {
-                res = (res & 0x0f) | (res.wrapping_add(0x60) & 0xf0);
+            if oper >= 0x50 {
+                res = res.wrapping_add(0x60);
                 self.p |= PSW_C;
             }
         } else {

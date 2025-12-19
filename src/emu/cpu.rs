@@ -276,44 +276,29 @@ impl CPU {
         val
     }
     fn adc(&mut self, value: u8) {
-        let oper = value as u16;
-        let acc = self.a as u16;
+        let v1 = self.a as u16;
+        let v2 = value as u16;
         let carry = (self.p & 1) as u16;
 
-        let mut tmp;
-        if (self.p & PSW_D) != 0 {
-            tmp = (acc & 0xf) + (oper & 0xf) + carry;
-            if tmp > 0x9 {
-                tmp += 0x6;
+        let mut res = v2 + v1 + carry;
+        let dm = (self.p & PSW_D) != 0;
+        self.p &= !(PSW_Z | PSW_N | PSW_V | PSW_C);
+        self.p |= if res as u8 == 0 { PSW_Z } else { 0 };
+        if dm {
+            let ls = (v1 & 0xf) + (v2 & 0xf) + carry;
+            if ls > 9 {
+                res -= ls;
+                res += ((ls + 6) & 0xf) + 0x10;
             }
-            if tmp <= 0x0f {
-                tmp = (tmp & 0xf) + (acc & 0xf0) + (oper & 0xf0);
-            } else {
-                tmp = (tmp & 0xf) + (acc & 0xf0) + (oper & 0xf0) + 0x10;
-            }
-            if 0 == ((acc + oper + carry) & 0xff) {
-                self.p |= PSW_Z
-            } else {
-                self.p &= !PSW_Z
-            };
-            self.p = (tmp as u8 & 0x80) | (self.p & 0x7f);
-            self.det_overflow(oper, acc, tmp);
-            if (tmp & 0x1f0) > 0x90 {
-                tmp += 0x60;
-            }
-            if (tmp & 0xff0) > 0xf0 {
-                self.p |= PSW_C
-            } else {
-                self.p &= !PSW_C
-            }
-        } else {
-            tmp = oper + acc + carry;
-            self.set_nz(tmp as u8);
-            self.det_overflow(oper, acc, tmp);
-            self.p &= !PSW_C;
-            self.p |= (tmp >> 8) as u8;
         }
-        self.a = tmp as u8;
+        self.p |= ((v1 ^ res) & (v2 ^ res) & 0x80) as u8 >> 1;
+        self.p |= res as u8 & PSW_N;
+        self.p |= (res >> 8) as u8;
+        if dm && res >= 0xa0 {
+            res += 0x60;
+            self.p |= PSW_C;
+        }
+        self.a = res as u8;
     }
     fn cmp(&mut self, reg: u8, value: u8) -> u8 {
         if reg >= value {
@@ -366,10 +351,6 @@ impl CPU {
             self.p |= (res >> 6) & 1;
         }
         self.a = res;
-    }
-
-    fn det_overflow(&mut self, oper: u16, acc: u16, tmp: u16) {
-        self.p = (self.p & !PSW_V) | (((acc ^ tmp) & (oper ^ tmp) & 0x80) as u8 >> 1);
     }
 
     fn decode(&mut self) -> usize {

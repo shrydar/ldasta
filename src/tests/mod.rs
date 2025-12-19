@@ -94,7 +94,7 @@ fn adctest() {
 use cpu_time::ProcessTime;
 fn time_imm(op: u8) {
     let mut e = Emu::new();
-    e.cpu.p |= 8;
+    e.cpu.p |= 8; // set decimal mode
     for ha in 0..0x8000 {
         let rv = ((ha * 123 + ha * ha * 37 + 129) >> 3) as u8;
         e.mem.data[ha * 2] = op;

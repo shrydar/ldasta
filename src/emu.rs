@@ -1,7 +1,6 @@
-use crate::assembler::{Assembler, preprocess_and_parse};
+use crate::Address;
 use crate::opcodes::GRID;
 use crate::utils::DataChunk;
-use crate::{Address, SymbolTable};
 mod cpu;
 
 pub(crate) struct Mem {
@@ -58,8 +57,8 @@ impl Emu {
     pub fn load(&mut self, chunk: &DataChunk) {
         self.mem.load(chunk);
     }
-    pub fn jmp(&mut self, address: u16) {
-        self.cpu.jmp(address);
+    pub fn jmp(&mut self, address: Address) {
+        self.cpu.jmp(address as u16);
     }
     pub fn set_verbose(&mut self, verbose: bool) {
         self.verbose = verbose;
@@ -135,24 +134,4 @@ impl Emu {
     pub fn poke(&mut self, address: u16, value: u8) {
         self.mem.data[address as usize] = value;
     }
-}
-
-#[test]
-fn test_emu() {
-    let src = "lda#$48\n sec\n adc#$37\nrts\n";
-    let st = SymbolTable::new();
-    let sa: Address = 0x0800;
-
-    let ai = preprocess_and_parse(src, &st);
-    let assembled = Assembler::new().with_values(&st).assemble(sa, &ai);
-
-    let mut e = Emu::new();
-    e.set_verbose(true);
-    e.load(&assembled);
-    e.jmp(sa as u16);
-
-    e.istep();
-    e.istep();
-    e.istep();
-    e.istep();
 }

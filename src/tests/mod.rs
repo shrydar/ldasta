@@ -92,6 +92,9 @@ fn adctest() {
 }
 
 use cpu_time::ProcessTime;
+
+mod emu;
+
 fn time_imm(op: u8) {
     let mut e = Emu::new();
     e.cpu.p |= 8; // set decimal mode
@@ -159,7 +162,7 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
     e.poke(0xffe4, 0x60); // scan keyboard
     e.poke(0x8000, 0x60); // exit
     e.poke(0xa474, 0x60); // exit
-    e.jmp(td.addr as u16);
+    e.jmp(td.addr);
     let mut logstr = String::new();
     let mut print_time = 0;
     let mut last_char = 0;

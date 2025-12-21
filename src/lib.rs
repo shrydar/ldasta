@@ -6,6 +6,7 @@ pub mod assembler;
 pub mod emu;
 mod opcodes;
 mod parser;
+#[cfg(test)]
 mod tests;
 pub mod utils;
 

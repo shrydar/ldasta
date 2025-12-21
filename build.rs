@@ -9,7 +9,7 @@ use std::path::Path;
 
 fn build_state_machine() -> Result<(), std::io::Error> {
     let out_dir = env::var_os("OUT_DIR").unwrap();
-    let sd = include_str!("src/microcode.txt");
+    let sd = include_str!("src/emu/microcode.txt");
     let mut mode = "AddressingMode::Imp";
     let mut state = 0;
     let mut starts = vec![];

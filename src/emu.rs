@@ -18,6 +18,10 @@ impl Mem {
     }
 }
 
+pub trait BusLogger {
+    fn log(&mut self, cycle: usize, address: Address, data: u8, write: bool);
+}
+
 pub struct CPU {
     pub mcpc: usize, // microcode program counter
     pub pc: u16,     // program counter
@@ -99,6 +103,24 @@ impl Emu {
                 break;
             }
         }
+    }
+    pub fn call<T>(&mut self, address: Address, limit: usize, l: &mut T) -> usize
+    where
+        T: BusLogger,
+    {
+        self.jmp(address);
+        let start_sp = self.cpu.s;
+        for t in 0..limit {
+            self.step();
+            l.log(t, self.cpu.ab as Address, self.cpu.db, self.cpu.wa);
+            if self.cpu.mcpc == 0
+                && self.mem.data[self.cpu.pc as usize] == 0x60
+                && self.cpu.s == start_sp
+            {
+                return t + 1;
+            }
+        }
+        limit
     }
     pub fn pc(&self) -> u16 {
         self.cpu.pc

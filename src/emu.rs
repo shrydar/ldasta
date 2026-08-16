@@ -63,6 +63,7 @@ impl Emu {
     pub fn set_verbose(&mut self, verbose: bool) {
         self.verbose = verbose;
     }
+
     pub fn step(&mut self) {
         let ompc = self.cpu.mcpc;
         if self.cpu.wa {
@@ -95,6 +96,7 @@ impl Emu {
         self.cpu.step();
         self.cycle_counter += 1;
     }
+
     pub fn istep(&mut self) {
         loop {
             self.step();

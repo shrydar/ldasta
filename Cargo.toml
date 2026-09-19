@@ -2,6 +2,14 @@
 name = "ldasta"
 version = "0.1.0"
 edition = "2024"
+authors = ["Christopher Phillips <admin@christopherphillips.com.au>"]
+description = "An opinionated high-performance 6510 assembly toolkit"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/shrydar/ldasta"
+readme = "README.md"
+keywords = ["6502", "c64", "nes", "assembler", "nmos"]
+categories = ["development-tools::assemblers", "emulators"]
+
 
 [dependencies]
 cpu-time = "1.0.0"

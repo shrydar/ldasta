@@ -171,19 +171,25 @@ fn parse_term_expr(input: &str) -> IResult<&str, Expression> {
     parse_primary_expr(input)
 }
 
-fn parse_sum(input: &str) -> IResult<&str, Expression> {
-    //TODO - fix the right-associativeness of this
-    tuple((parse_term_expr, space0, char('+'), space0, parse_expr))(input)
-        .map(|(next_input, (a, _, _, _, c))| (next_input, Expression::sum(a, c)))
-}
-
-fn parse_diff(input: &str) -> IResult<&str, Expression> {
-    tuple((parse_term_expr, space0, char('-'), space0, parse_expr))(input)
-        .map(|(next_input, (a, _, _, _, c))| (next_input, Expression::diff(a, c)))
-}
-
 fn parse_expr(input: &str) -> IResult<&str, Expression> {
-    alt((parse_sum, parse_diff, parse_term_expr))(input)
+    let (input, mut expr) = parse_term_expr(input)?;
+
+    // Parse zero or more trailing operators and terms
+    let (input, reminders) = many0(tuple((
+        delimited(space0, one_of("+-"), space0),
+        parse_term_expr,
+    )))(input)?;
+
+    // Fold left to establish left-associativity
+    for (op, next_expr) in reminders {
+        expr = match op {
+            '+' => Expression::sum(expr, next_expr),
+            '-' => Expression::diff(expr, next_expr),
+            _ => unreachable!(),
+        };
+    }
+
+    Ok((input, expr))
 }
 
 fn parse_operation(input: &str) -> IResult<&str, Operation> {
@@ -484,8 +490,9 @@ mod tests {
         let d = Expression::diff;
 
         let tests = [
-            ("*+b+c", Ok(("", s(i("*"), s(i("b"), i("c")))))),
-            ("a-b+c", Ok(("", d(i("a"), s(i("b"), i("c")))))),
+            ("*+b+c", Ok(("", s(s(i("*"), i("b")), i("c"))))),
+            ("a-b+c", Ok(("", s(d(i("a"), i("b")), i("c"))))),
+            ("a-b-c", Ok(("", d(d(i("a"), i("b")), i("c"))))),
         ];
         for (input, expected_res) in tests {
             let res = parse_expr(input);

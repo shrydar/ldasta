@@ -2,8 +2,13 @@ use crate::SymbolTable;
 use crate::assembler::{Assembler, preprocess_and_parse};
 use crate::emu::Emu;
 use crate::utils::DataChunk;
+use anyhow::{Context, Result};
+use flate2::read::GzDecoder;
 use petscii::PETSCII;
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use tar::Archive;
 
 #[test]
 fn asmtest() {
@@ -47,12 +52,12 @@ enum LorenzResult {
     Timeout(usize),
 }
 #[test]
-fn lorentz() {
+fn lorentz() -> Result<()> {
     let start = std::time::Instant::now();
     let mut test = "ldab".to_string(); // official start
 
     for i in 0..300 {
-        let res = lorentz_test(&test, 40000000);
+        let res = lorentz_test(&test, 40000000)?;
         match res {
             LorenzResult::Fail => panic!("lorenz test '{test}' failed after {i} passed"),
             LorenzResult::Timeout(t) => {
@@ -70,12 +75,13 @@ fn lorentz() {
     }
     let duration = start.elapsed();
     println!("lorenz test took {:?}", duration);
+    Ok(())
 }
 
 #[test]
 fn adctest() {
     {
-        let res = lorentz_test(&"adcb", 40000000);
+        let res = lorentz_test(&"adcb", 40000000).unwrap();
         match res {
             LorenzResult::Fail => panic!("lorenz test 'adcb' failed "),
             LorenzResult::Timeout(t) => {
@@ -119,11 +125,17 @@ fn hexchars(src: &[u8]) -> String {
 }
 
 #[allow(dead_code)]
-fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
-    let path = "/Users/shrydar/c64/tests/lorenz/testsuite-2.15/bin";
+fn lorentz_test(test: &str, limit: usize) -> Result<LorenzResult> {
+    // 1. Resolve the automated cache directory path smoothly
+    let bin_path = ensure_lorenz_suite()?;
+
     let load = |test_name: &str| -> DataChunk {
-        let nam = format!("{path}/{}", test_name);
-        crate::utils::read_prg(&nam).unwrap()
+        let file_path = bin_path.join(test_name);
+
+        let path_str = file_path.to_string_lossy();
+        crate::utils::read_prg(&path_str)
+            .with_context(|| format!("Failed to read PRG file from path: {}", path_str))
+            .unwrap()
     };
 
     let td = load(test);
@@ -215,20 +227,61 @@ fn lorentz_test(test: &str, limit: usize) -> LorenzResult {
                 let addr = (flo | (fhi << 8)) as usize;
                 let fnam = petscii::decode(&e.mem.data[addr..addr + flen], flen).to_lowercase();
 
-                return LorenzResult::Load(fnam);
+                return Ok(LorenzResult::Load(fnam));
             } // load
             0xffe4 => {
                 println!("key scan on cycle {}", e.cycle_counter);
                 e.set_acc(3); // scan keyboard
-                return LorenzResult::Fail;
+                return Ok(LorenzResult::Fail);
             }
             0x8000 | 0xa474 => {
                 println!("hit trap at {:04x} on cycle {}", e.pc(), e.cycle_counter);
-                return LorenzResult::Fail;
+                return Ok(LorenzResult::Fail);
             }
             _ => {}
         }
     }
     println!("{:80} t={print_time:8}..{last_char}", logstr);
-    LorenzResult::Timeout(limit)
+    Ok(LorenzResult::Timeout(limit))
+}
+
+const LORENZ_URL: &str = "https://www.zimmers.net/anonftp/pub/cbm/crossplatform/emulators/msdos/pc64/testsuite-2.14.tar.gz";
+
+fn ensure_lorenz_suite() -> Result<PathBuf> {
+    // 1. Establish the clean, nested cache directory path
+    let mut base_cache =
+        dirs::cache_dir().context("Failed to detect standard OS cache directory")?;
+    base_cache.push("ldasta");
+    base_cache.push("lorenz"); // Added intermediate namespace tier
+
+    let suite_dir = base_cache.join("Testsuite");
+
+    // 2. Short-circuit: If the unpacked directory already exists, skip everything
+    if suite_dir.exists() {
+        return Ok(suite_dir); // Return the actual bin folder path directly
+    }
+
+    // 3. Ensure the nested base folder exists before streaming extraction
+    fs::create_dir_all(&base_cache).context("Failed to initialize target workspace directories")?;
+
+    println!("Lorenz test suite missing. Downloading archive...");
+
+    // 4. Download the tarball over HTTP using a blocking client
+    let response = reqwest::blocking::get(LORENZ_URL)
+        .context("Network error while trying to fetch the Lorenz test archive")?;
+
+    if !response.status().is_success() {
+        anyhow::bail!("Server returned an error code: {}", response.status());
+    }
+
+    // 5. Stream decompression: HTTP Body -> Gzip Decoder -> Tar Unpacker
+    let tar_stream = GzDecoder::new(response);
+    let mut archive = Archive::new(tar_stream);
+
+    println!("Unpacking archive directly into cache workspace...");
+    archive
+        .unpack(&base_cache) // Extracts inside ldasta/lorenz/ producing ldasta/lorenz/Testsuite
+        .context("Extraction phase failed. The downloaded tarball archive might be corrupt.")?;
+
+    Ok(suite_dir)
 }

@@ -583,8 +583,11 @@ mod tests {
                         Operation::LDA,
                         Operand::Absolute {
                             e: Expression::sum(
-                                Expression::identifier("dp"),
-                                Expression::sum(Expression::literal(1), Expression::literal(1)),
+                                Expression::sum(
+                                    Expression::identifier("dp"),
+                                    Expression::literal(1),
+                                ),
+                                Expression::literal(1),
                             ),
                         },
                     ),

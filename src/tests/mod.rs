@@ -1,8 +1,9 @@
 use crate::SymbolTable;
 use crate::assembler::{Assembler, preprocess_and_parse};
-use crate::emu::Emu;
 use crate::utils::DataChunk;
 use std::collections::HashMap;
+mod emu;
+mod lorenz_harness;
 
 #[test]
 fn asmtest() {
@@ -38,28 +39,6 @@ fn smol() {
     assert_eq!(assembled.len(), 3);
     assert_eq!(assembled.data, vec![169, 23, 96]);
     assert_eq!(assembled.symbols.get("start"), Some(&0x0800));
-}
-
-use cpu_time::ProcessTime;
-
-mod emu;
-mod lorenz_harness;
-
-fn time_imm(op: u8) {
-    let mut e = Emu::new();
-    e.cpu.p |= 8; // set decimal mode
-    for ha in 0..0x8000 {
-        let rv = ((ha * 123 + ha * ha * 37 + 129) >> 3) as u8;
-        e.mem.data[ha * 2] = op;
-        e.mem.data[ha * 2 + 1] = rv;
-    }
-    let start = ProcessTime::now();
-    for _ in 0..100_000_000 {
-        e.step();
-    }
-    println!("time_imm(0x{op:02x}) took {:?}", start.elapsed());
-    println!("{}", e.cpu.rstate());
-    println!();
 }
 
 fn hexchars(src: &[u8]) -> String {

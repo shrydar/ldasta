@@ -40,21 +40,15 @@ fn lorenz() -> anyhow::Result<()> {
 }
 
 #[test]
-fn adctest() {
-    {
-        let res = lorenz_test(&"adcb", 40000000).unwrap();
-        match res {
-            LorenzResult::Timeout(t) => {
-                println!("timeout after {} instructions", t);
-            }
-            LorenzResult::Load(_) => {}
+fn adctest() -> anyhow::Result<()> {
+    let res = lorenz_test(&"adcb", 40000000)?;
+    match res {
+        LorenzResult::Timeout(t) => {
+            println!("timeout after {} instructions", t);
         }
+        LorenzResult::Load(_) => {}
     }
-    {
-        tests::time_imm(0x69); // adc#
-        // time_imm(0xe9); // sbc#
-        // time_imm(0x6b); // arr#
-    }
+    Ok(())
 }
 
 #[allow(dead_code)]

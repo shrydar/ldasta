@@ -17,13 +17,13 @@ fn asmtest() {
 
     assert_eq!(
         assembled,
-        DataChunk {
+        Ok(DataChunk {
             data: vec![169u8, 23, 96,],
             addr: 2061,
             symbols: SymbolTable {
                 labels: HashMap::from([(String::from("start"), 2061), (String::from("q"), 23),]),
             },
-        }
+        })
     )
 }
 
@@ -33,7 +33,10 @@ fn smol() {
     let src = std::fs::read_to_string(path).unwrap();
     let st = SymbolTable::new();
     let ai = preprocess_and_parse(&src, &st);
-    let assembled = Assembler::new().with_values(&st).assemble(0x0800, &ai);
+    let assembled = Assembler::new()
+        .with_values(&st)
+        .assemble(0x0800, &ai)
+        .unwrap();
     println!("{:?}", assembled);
     println!("{:?}", assembled.symbols);
     assert_eq!(assembled.len(), 3);

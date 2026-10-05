@@ -1,6 +1,8 @@
 use crate::opcodes::{AddressingMode, Operation, build_opcode_table};
 use crate::utils::{DataChunk, pack16};
-use crate::{Address, Inclusions, Instruction, Item, Operand, SymbolTable, parse_lines};
+use crate::{
+    Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable, parse_lines,
+};
 use std::collections::HashMap;
 
 pub struct Assembler {
@@ -33,7 +35,11 @@ impl Assembler {
         self.result.push(v);
         self.pc += 1;
     }
-    fn assemble_instruction(&mut self, i: &Instruction, first_pass: bool) {
+    fn assemble_instruction(
+        &mut self,
+        i: &Instruction,
+        first_pass: bool,
+    ) -> Result<(), LdastaError> {
         let Instruction { operation, operand } = i;
         let spc = self.pc;
 
@@ -67,7 +73,10 @@ impl Assembler {
                 self.emit(opcode);
                 let delta = v as i32 - self.pc as i32 - 1;
                 if (!first_pass) && (delta < -128 || delta > 127) {
-                    panic!();
+                    return Err(LdastaError::BranchOutOfRange {
+                        pc: self.pc,
+                        delta: delta,
+                    });
                 }
                 self.emit((delta & 0xff) as u8);
             } else if v < thresh && None != zpop {
@@ -95,6 +104,7 @@ impl Assembler {
             }
             println!("  {operation:?} {operand:?}");
         }
+        Ok(())
     }
 
     pub fn with_values(mut self, values: &SymbolTable) -> Self {
@@ -106,7 +116,7 @@ impl Assembler {
         self
     }
 
-    pub fn assemble(&mut self, sa: Address, items: &Vec<Item>) -> DataChunk {
+    pub fn assemble(&mut self, sa: Address, items: &Vec<Item>) -> Result<DataChunk, LdastaError> {
         let mut label_address_changed = false;
         for pass in 0..=2 {
             self.result = Vec::<u8>::with_capacity(items.len() * 3);
@@ -160,7 +170,7 @@ impl Assembler {
                         self.values.set_label(&l, v);
                     }
                     Item::Instruction { i } => {
-                        self.assemble_instruction(&i, pass == 0);
+                        self.assemble_instruction(&i, pass == 0)?;
                     }
                 }
             }
@@ -168,7 +178,7 @@ impl Assembler {
         assert!(!label_address_changed);
         let mut dc = DataChunk::new(&self.result, sa);
         dc.symbols = self.values.clone();
-        dc
+        Ok(dc)
     }
 }
 pub fn preprocess_and_parse(src: &str, defines: &SymbolTable) -> Vec<Item> {

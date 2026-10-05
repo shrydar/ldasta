@@ -53,19 +53,13 @@ fn adctest() -> anyhow::Result<()> {
 
 #[allow(dead_code)]
 fn lorenz_test(test: &str, limit: usize) -> anyhow::Result<LorenzResult> {
-    // 1. Resolve the automated cache directory path smoothly
     let bin_path = ensure_lorenz_suite()?;
 
-    let load = |test_name: &str| -> DataChunk {
-        let file_path = bin_path.join(test_name);
-
-        let path_str = file_path.to_string_lossy();
-        crate::utils::read_prg(&path_str)
-            .with_context(|| format!("Failed to read PRG file from path: {}", path_str))
-            .unwrap()
-    };
-
-    let td = load(test);
+    let td = {
+        let file_path = bin_path.join(test);
+        crate::utils::read_prg(&file_path)
+            .with_context(|| format!("Failed to read PRG file from path: {}", file_path.display()))
+    }?;
 
     let irq = DataChunk::new(
         &[

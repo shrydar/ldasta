@@ -19,6 +19,29 @@ pub struct SymbolTable {
 
 pub struct Inclusions(HashMap<String, Vec<u8>>);
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LdastaError {
+    BranchOutOfRange { pc: usize, delta: i32 },
+    LabelNotFound(String),
+    ParserFailure(String),
+}
+
+impl std::fmt::Display for LdastaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BranchOutOfRange { pc, delta } => write!(
+                f,
+                "Relative branch out of range at ${:04X} (delta: {})",
+                pc, delta
+            ),
+            Self::LabelNotFound(name) => write!(f, "Symbol not found: {}", name),
+            Self::ParserFailure(msg) => write!(f, "Assembly parsing failed: {}", msg),
+        }
+    }
+}
+
+impl std::error::Error for LdastaError {}
+
 impl Inclusions {
     pub fn new() -> Inclusions {
         Inclusions(HashMap::new())

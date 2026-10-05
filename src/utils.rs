@@ -72,21 +72,19 @@ pub fn pack16(addr: Address) -> Vec<u8> {
     vec![lo(addr), hi(addr)]
 }
 
-pub fn read_prg(fnam: &str) -> Result<DataChunk, io::Error> {
+pub fn read_prg(fnam: impl AsRef<Path>) -> Result<DataChunk, io::Error> {
     let v = std::fs::read(fnam)?;
     let chunk = DataChunk::from_prg_contents(&v);
     Ok(chunk)
 }
 
-pub fn write_prg(fnam: &str, chunk: &DataChunk) -> Result<(), io::Error> {
-    let path = Path::new(fnam);
-    let display = path.display();
+pub fn write_prg(path: impl AsRef<Path>, chunk: &DataChunk) -> Result<(), io::Error> {
     let mut file = File::create(&path)?;
     let addrv = vec![(chunk.addr & 0xff) as u8, (chunk.addr >> 8) as u8];
 
     file.write_all(&addrv)?;
     file.write_all(&chunk.data)?;
-    println!("{} written to {}", chunk, display);
+    println!("{} written to {}", chunk, path.as_ref().display());
     Ok(())
 }
 #[allow(dead_code)]

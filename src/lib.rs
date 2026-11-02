@@ -2,6 +2,41 @@ pub use parser::{Instruction, Item, Operand, parse_lines};
 use std::collections::HashMap;
 use utils::DataChunk;
 
+/// Helper macro to assemble small code blocks inline.
+///
+/// The values of trailing named arguments are passed as symbols
+/// to the assembler's `SymbolTable`
+///
+/// # Examples
+/// ```
+/// let chunk = asm!(0x080d, "rts");
+/// let dynamic = asm!(0x080d, "lda #val\n rts", val = 23);
+/// ```
+#[macro_export]
+macro_rules! asm {
+    // static source, no runtime values
+    ($address:expr, $src:expr $(,)?) => {{
+        let mut st = $crate::SymbolTable::new();
+        let items = $crate::assembler::preprocess_and_parse($src, &st);
+        $crate::assembler::Assembler::new()
+            .with_values(&st)
+            .assemble($address, &items)
+    }};
+
+    // static source, runtime values injected into symbol table
+    ($address:expr, $src:expr, $($name:ident = $val:expr),+ $(,)?) => {{
+        let mut st = $crate::SymbolTable::new();
+        $(
+            st.set_label(stringify!($name), $val as usize);
+        )+
+
+        let items = $crate::assembler::preprocess_and_parse($src, &st);
+        $crate::assembler::Assembler::new()
+            .with_values(&st)
+            .assemble($address, &items)
+    }};
+}
+
 pub mod assembler;
 pub mod emu;
 mod opcodes;

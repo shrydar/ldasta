@@ -1,9 +1,11 @@
+pub mod parser;
+
 use crate::opcodes::{AddressingMode, Operation, build_opcode_table};
 use crate::utils::{DataChunk, pack16};
-use crate::{
-    Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable, parse_lines,
-};
+use crate::{Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable};
 use std::collections::HashMap;
+
+pub use parser::parse_lines;
 
 pub struct Assembler {
     pc: Address,

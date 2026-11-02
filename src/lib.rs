@@ -1,7 +1,3 @@
-pub use parser::{Instruction, Item, Operand, parse_lines};
-use std::collections::HashMap;
-use utils::DataChunk;
-
 /// Helper macro to assemble small code blocks inline.
 ///
 /// The values of trailing named arguments are passed as symbols
@@ -9,6 +5,7 @@ use utils::DataChunk;
 ///
 /// # Examples
 /// ```
+/// # use ldasta::asm;
 /// let chunk = asm!(0x080d, "rts");
 /// let dynamic = asm!(0x080d, "lda #val\n rts", val = 23);
 /// ```
@@ -29,7 +26,6 @@ macro_rules! asm {
         $(
             st.set_label(stringify!($name), $val as usize);
         )+
-
         let items = $crate::assembler::preprocess_and_parse($src, &st);
         $crate::assembler::Assembler::new()
             .with_values(&st)
@@ -40,19 +36,21 @@ macro_rules! asm {
 pub mod assembler;
 pub mod emu;
 mod opcodes;
-mod parser;
-#[cfg(test)]
-mod tests;
 pub mod utils;
+
+pub use assembler::parser::{Instruction, Item, Operand};
+pub use assembler::{Assembler, preprocess_and_parse};
+use std::collections::HashMap;
+pub use utils::DataChunk;
 
 pub type Address = usize;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymbolTable {
-    labels: HashMap<String, Address>,
+    pub labels: std::collections::HashMap<String, Address>,
 }
 
-pub struct Inclusions(HashMap<String, Vec<u8>>);
+pub struct Inclusions(pub std::collections::HashMap<String, Vec<u8>>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LdastaError {
@@ -95,7 +93,7 @@ impl Inclusions {
 impl SymbolTable {
     pub fn new() -> SymbolTable {
         SymbolTable {
-            labels: HashMap::new(),
+            labels: std::collections::HashMap::new(),
         }
     }
     pub fn set_label(&mut self, label: &str, address: Address) {

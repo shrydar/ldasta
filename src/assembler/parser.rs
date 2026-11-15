@@ -3,16 +3,15 @@ use crate::Address;
 use crate::LdastaError;
 use crate::SymbolTable;
 use crate::opcodes::Operation;
-use nom::multi::separated_list1;
 use nom::{
     IResult,
     branch::alt,
-    bytes::complete::tag,
+    bytes::complete::{tag, take_while},
     character::complete::{
         alpha1, alphanumeric1, char, digit1, hex_digit1, not_line_ending, one_of, space0,
     },
-    combinator::{map, map_res, opt, recognize},
-    multi::many0,
+    combinator::{map, map_res, opt, recognize, value},
+    multi::{many0, separated_list1},
     sequence::{delimited, pair, preceded, separated_pair, terminated, tuple},
 };
 use std::num::ParseIntError;
@@ -227,7 +226,41 @@ impl Expression {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum CompareOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl CompareOp {
+    pub fn eval(&self, lhs: Address, rhs: Address) -> bool {
+        match self {
+            CompareOp::Eq => lhs == rhs,
+            CompareOp::Ne => lhs != rhs,
+            CompareOp::Lt => lhs < rhs,
+            CompareOp::Le => lhs <= rhs,
+            CompareOp::Gt => lhs > rhs,
+            CompareOp::Ge => lhs >= rhs,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            CompareOp::Eq => "==",
+            CompareOp::Ne => "!=",
+            CompareOp::Lt => "<",
+            CompareOp::Le => "<=",
+            CompareOp::Gt => ">",
+            CompareOp::Ge => ">=",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Clone)]
 pub enum Operand {
     Implicit,
     Immediate { e: Expression },
@@ -239,7 +272,7 @@ pub enum Operand {
     Indirect { e: Expression },
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub struct Instruction {
     pub operation: Operation,
     pub operand: Operand,
@@ -254,7 +287,7 @@ impl Instruction {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Item {
     Comment,
     Instruction { i: Instruction },
@@ -262,6 +295,11 @@ pub enum Item {
     DataTable { l: String },
     Dsw { v: Vec<Expression> },
     Label { v: String },
+    Byte { values: Vec<Expression> },
+    Res { count: Expression, fill: Option<Expression> },
+    Org { addr: Expression },
+    Align { boundary: Expression, fill: Option<Expression> },
+    Assert { lhs: Expression, op: CompareOp, rhs: Expression, msg: Option<String> },
 }
 
 fn parse_decimal(input: &str) -> IResult<&str, Address> {
@@ -576,6 +614,93 @@ fn parse_comment(input: &str) -> IResult<&str, ()> {
     tuple((space0, char(';'), not_line_ending))(input).map(|(ni, _)| (ni, ()))
 }
 
+fn parse_byt(input: &str) -> IResult<&str, Vec<Expression>> {
+    preceded(
+        space0,
+        preceded(
+            tag(".byt"),
+            separated_list1(delimited(space0, tag(","), space0), parse_expr),
+        ),
+    )(input)
+}
+
+fn parse_res(input: &str) -> IResult<&str, (Expression, Option<Expression>)> {
+    preceded(
+        space0,
+        preceded(
+            tag(".res"),
+            pair(
+                parse_expr,
+                opt(preceded(delimited(space0, tag(","), space0), parse_expr)),
+            ),
+        ),
+    )(input)
+}
+
+fn parse_org(input: &str) -> IResult<&str, Expression> {
+    preceded(
+        space0,
+        preceded(tag(".org"), parse_expr),
+    )(input)
+}
+
+fn parse_align(input: &str) -> IResult<&str, (Expression, Option<Expression>)> {
+    preceded(
+        space0,
+        preceded(
+            tag(".align"),
+            pair(
+                parse_expr,
+                opt(preceded(delimited(space0, tag(","), space0), parse_expr)),
+            ),
+        ),
+    )(input)
+}
+
+fn parse_compare_op(input: &str) -> IResult<&str, CompareOp> {
+    delimited(
+        space0,
+        alt((
+            value(CompareOp::Eq, tag("==")),
+            value(CompareOp::Ne, tag("!=")),
+            value(CompareOp::Le, tag("<=")),
+            value(CompareOp::Ge, tag(">=")),
+            value(CompareOp::Lt, tag("<")),
+            value(CompareOp::Gt, tag(">")),
+        )),
+        space0,
+    )(input)
+}
+
+fn parse_string_literal(input: &str) -> IResult<&str, String> {
+    delimited(
+        char('"'),
+        map(take_while(|c| c != '"'), |s: &str| s.to_string()),
+        char('"'),
+    )(input)
+}
+
+fn parse_assert(input: &str) -> IResult<&str, Item> {
+    preceded(
+        space0,
+        preceded(
+            tag(".assert"),
+            tuple((
+                parse_expr,
+                parse_compare_op,
+                parse_expr,
+                opt(preceded(
+                    delimited(space0, tag(","), space0),
+                    delimited(space0, parse_string_literal, space0),
+                )),
+            )),
+        ),
+    )(input)
+    .map(|(next_input, (lhs, op, rhs, msg))| {
+        (next_input, Item::Assert { lhs, op, rhs, msg })
+    })
+}
+
 fn parse_non_comment_item(input: &str) -> IResult<&str, Item> {
     alt((
         map(parse_label, |v: &str| Item::Label { v: v.to_string() }),
@@ -584,6 +709,11 @@ fn parse_non_comment_item(input: &str) -> IResult<&str, Item> {
             e,
         }),
         map(parse_dsw, |v| Item::Dsw { v }),
+        map(parse_byt, |values| Item::Byte { values }),
+        map(parse_res, |(count, fill)| Item::Res { count, fill }),
+        map(parse_org, |addr| Item::Org { addr }),
+        map(parse_align, |(boundary, fill)| Item::Align { boundary, fill }),
+        parse_assert,
         map(parse_include_table, |l| Item::DataTable {
             l: l.to_string(),
         }),
@@ -1268,5 +1398,119 @@ mod tests {
         // nop (0x0804): ea
         // target rts (0x0805): 60
         assert_eq!(res.data[0..3], [0x4c, 0x04, 0x08]);
+    }
+
+    #[test]
+    fn test_directive_parsing() {
+        let i = Expression::literal;
+        let id = Expression::identifier;
+
+        // .byt
+        let (_, item_byt) = parse_non_comment_item(".byt $04, 3, <label, >label").unwrap();
+        assert_eq!(
+            item_byt,
+            Item::Byte {
+                values: vec![
+                    i(4),
+                    i(3),
+                    Expression::lo_byte(id("label")),
+                    Expression::hi_byte(id("label")),
+                ]
+            }
+        );
+
+        // .res count, fill and .res count
+        let (_, item_res1) = parse_non_comment_item(".res 61, $80").unwrap();
+        assert_eq!(
+            item_res1,
+            Item::Res {
+                count: i(61),
+                fill: Some(i(0x80)),
+            }
+        );
+
+        let (_, item_res2) = parse_non_comment_item(".res $0900 - *").unwrap();
+        assert_eq!(
+            item_res2,
+            Item::Res {
+                count: Expression::diff(i(0x0900), id("*")),
+                fill: None,
+            }
+        );
+
+        // .org
+        let (_, item_org) = parse_non_comment_item(".org $c000").unwrap();
+        assert_eq!(
+            item_org,
+            Item::Org {
+                addr: i(0xc000),
+            }
+        );
+
+        // .align
+        let (_, item_align1) = parse_non_comment_item(".align 128").unwrap();
+        assert_eq!(
+            item_align1,
+            Item::Align {
+                boundary: i(128),
+                fill: None,
+            }
+        );
+
+        let (_, item_align2) = parse_non_comment_item(".align 256, $ea").unwrap();
+        assert_eq!(
+            item_align2,
+            Item::Align {
+                boundary: i(256),
+                fill: Some(i(0xea)),
+            }
+        );
+
+        // .assert with and without message
+        let (_, item_assert1) =
+            parse_non_comment_item(r#".assert >* == >target, "page crossing""#).unwrap();
+        assert_eq!(
+            item_assert1,
+            Item::Assert {
+                lhs: Expression::hi_byte(id("*")),
+                op: CompareOp::Eq,
+                rhs: Expression::hi_byte(id("target")),
+                msg: Some("page crossing".to_string()),
+            }
+        );
+
+        let (_, item_assert2) = parse_non_comment_item(".assert (* - start) <= 128").unwrap();
+        assert_eq!(
+            item_assert2,
+            Item::Assert {
+                lhs: Expression::diff(id("*"), id("start")),
+                op: CompareOp::Le,
+                rhs: i(128),
+                msg: None,
+            }
+        );
+
+        // Compare ops parsing
+        let ops = [
+            ("==", CompareOp::Eq),
+            ("!=", CompareOp::Ne),
+            ("<", CompareOp::Lt),
+            ("<=", CompareOp::Le),
+            (">", CompareOp::Gt),
+            (">=", CompareOp::Ge),
+        ];
+        for (op_str, expected_op) in ops {
+            let input = format!(".assert 1 {} 2", op_str);
+            let (_, parsed) = parse_non_comment_item(&input).unwrap();
+            assert_eq!(
+                parsed,
+                Item::Assert {
+                    lhs: i(1),
+                    op: expected_op,
+                    rhs: i(2),
+                    msg: None,
+                }
+            );
+        }
     }
 }

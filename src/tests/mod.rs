@@ -140,6 +140,255 @@ fn test_enhancements_assembler() {
     assert_eq!(asm_math.data, vec![0xa9, 0x05]);
 }
 
+#[test]
+fn test_byte_directive() {
+    let st = SymbolTable::new();
+    let src = concat!(
+        "label = $1234\n",
+        ".byt $04, 3, <label, >label\n"
+    );
+    let ai = preprocess_and_parse(src, &st);
+    let assembled = Assembler::new().assemble(0x0800, &ai).unwrap();
+    assert_eq!(assembled.data, vec![0x04, 0x03, 0x34, 0x12]);
+
+    // Out-of-range (> 255) error handling
+    let src_err = ".byt $04, 300\n";
+    let ai_err = preprocess_and_parse(src_err, &st);
+    let res_err = Assembler::new().assemble(0x0800, &ai_err);
+    assert_eq!(
+        res_err,
+        Err(crate::LdastaError::ByteOutOfRange {
+            pc: 0x0801,
+            value: 300
+        })
+    );
+
+    // asm! macro
+    let asm_res = crate::asm!(0x0800, ".byt 1, 2, 3").unwrap();
+    assert_eq!(asm_res.data, vec![1, 2, 3]);
+}
+
+#[test]
+fn test_res_directive() {
+    let st = SymbolTable::new();
+
+    // .res with fill byte
+    let ai1 = preprocess_and_parse(".res 4, $80", &st);
+    let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
+    assert_eq!(res1.data, vec![0x80, 0x80, 0x80, 0x80]);
+
+    // .res without fill byte (default 0)
+    let ai2 = preprocess_and_parse(".res 3", &st);
+    let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
+    assert_eq!(res2.data, vec![0, 0, 0]);
+
+    // .res *-relative count
+    let src3 = concat!(
+        "lda #1\n",
+        "lda #2\n",
+        ".res $0810 - *, $ea\n",
+        "rts\n"
+    );
+    let ai3 = preprocess_and_parse(src3, &st);
+    let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap();
+    // 0x0800: lda #1 (a9 01)
+    // 0x0802: lda #2 (a9 02)
+    // 0x0804: .res 12, $ea (12 bytes of ea up to 0x0810)
+    // 0x0810: rts (60)
+    assert_eq!(res3.len(), 17);
+    assert_eq!(res3.data[0..4], [0xa9, 0x01, 0xa9, 0x02]);
+    assert_eq!(res3.data[4..16], [0xea; 12]);
+    assert_eq!(res3.data[16], 0x60);
+
+    // .res fill > 255 error
+    let ai_err = preprocess_and_parse(".res 4, 300", &st);
+    let res_err = Assembler::new().assemble(0x0800, &ai_err);
+    assert_eq!(
+        res_err,
+        Err(crate::LdastaError::ByteOutOfRange {
+            pc: 0x0800,
+            value: 300
+        })
+    );
+
+    // asm! macro
+    let asm_res = crate::asm!(0x0800, ".res 2, $ff").unwrap();
+    assert_eq!(asm_res.data, vec![0xff, 0xff]);
+}
+
+#[test]
+fn test_org_directive() {
+    let st = SymbolTable::new();
+
+    // .org $c000 at start of program (setting chunk.addr without zero-padding from sa)
+    let ai1 = preprocess_and_parse(".org $c000\n lda #$10\n rts", &st);
+    let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
+    assert_eq!(res1.addr, 0xc000);
+    assert_eq!(res1.data, vec![0xa9, 0x10, 0x60]);
+
+    // mid-program forward jump (zero-padding the gap)
+    let src2 = concat!(
+        "lda #1\n",
+        ".org $0805\n",
+        "rts\n"
+    );
+    let ai2 = preprocess_and_parse(src2, &st);
+    let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
+    assert_eq!(res2.addr, 0x0800);
+    assert_eq!(res2.data, vec![0xa9, 0x01, 0x00, 0x00, 0x00, 0x60]);
+
+    // backwards jump returning OriginBackwards
+    let src3 = concat!(
+        "lda #1\n",
+        "lda #2\n",
+        ".org $0801\n"
+    );
+    let ai3 = preprocess_and_parse(src3, &st);
+    let res3 = Assembler::new().assemble(0x0800, &ai3);
+    assert_eq!(
+        res3,
+        Err(crate::LdastaError::OriginBackwards {
+            pc: 0x0804,
+            target: 0x0801
+        })
+    );
+
+    // asm! macro with .org
+    let asm_res = crate::asm!(0x0800, ".org $2000\n rts").unwrap();
+    assert_eq!(asm_res.addr, 0x2000);
+    assert_eq!(asm_res.data, vec![0x60]);
+}
+
+#[test]
+fn test_align_directive() {
+    let st = SymbolTable::new();
+
+    // unaligned padding
+    let src1 = concat!(
+        "lda #1\n",
+        ".align 4\n",
+        "rts\n"
+    );
+    let ai1 = preprocess_and_parse(src1, &st);
+    let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
+    // 0x0800: lda #1 (a9 01 - 2 bytes)
+    // pad to 0x0804: 2 zeroes
+    // 0x0804: rts
+    assert_eq!(res1.data, vec![0xa9, 0x01, 0x00, 0x00, 0x60]);
+
+    // unaligned padding with custom fill
+    let src2 = concat!(
+        "lda #1\n",
+        ".align 4, $ea\n",
+        "rts\n"
+    );
+    let ai2 = preprocess_and_parse(src2, &st);
+    let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
+    assert_eq!(res2.data, vec![0xa9, 0x01, 0xea, 0xea, 0x60]);
+
+    // already aligned (0 bytes emitted)
+    let src3 = concat!(
+        ".align 256\n",
+        "rts\n"
+    );
+    let ai3 = preprocess_and_parse(src3, &st);
+    let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap();
+    assert_eq!(res3.data, vec![0x60]);
+
+    // error on align 0
+    let ai_err = preprocess_and_parse(".align 0", &st);
+    let res_err = Assembler::new().assemble(0x0800, &ai_err);
+    assert_eq!(
+        res_err,
+        Err(crate::LdastaError::InvalidAlignment {
+            pc: 0x0800,
+            boundary: 0
+        })
+    );
+
+    // error on align fill > 255
+    let ai_fill_err = preprocess_and_parse(".align 4, 300", &st);
+    let res_fill_err = Assembler::new().assemble(0x0800, &ai_fill_err);
+    assert_eq!(
+        res_fill_err,
+        Err(crate::LdastaError::ByteOutOfRange {
+            pc: 0x0800,
+            value: 300
+        })
+    );
+
+    // asm! macro
+    let asm_res = crate::asm!(0x0801, ".align 4, $00\n rts").unwrap();
+    assert_eq!(asm_res.data, vec![0x00, 0x00, 0x00, 0x60]);
+}
+
+#[test]
+fn test_assert_directive() {
+    let st = SymbolTable::new();
+
+    // Passing assertion with forward-referenced label
+    let src_pass = concat!(
+        "start:\n",
+        "    .assert >* == >target, \"page crossing\"\n",
+        "    .assert (* - start) <= 128\n",
+        "    lda #1\n",
+        "    rts\n",
+        "target = $0850\n"
+    );
+    let ai_pass = preprocess_and_parse(src_pass, &st);
+    let res_pass = Assembler::new().assemble(0x0800, &ai_pass).unwrap();
+    assert_eq!(res_pass.data, vec![0xa9, 0x01, 0x60]);
+
+    // Failing assertion with custom message
+    let src_fail_msg = concat!(
+        "start:\n",
+        "    .assert >* == >target, \"page crossing\"\n",
+        "    rts\n",
+        "target = $0900\n"
+    );
+    let ai_fail_msg = preprocess_and_parse(src_fail_msg, &st);
+    let res_fail_msg = Assembler::new().assemble(0x0800, &ai_fail_msg);
+    assert_eq!(
+        res_fail_msg,
+        Err(crate::LdastaError::AssertionFailed {
+            pc: 0x0800,
+            msg: "page crossing".to_string()
+        })
+    );
+
+    // Failing assertion with default message
+    let src_fail_def = concat!(
+        "start:\n",
+        "    .res 130\n",
+        "    .assert (* - start) <= 128\n"
+    );
+    let ai_fail_def = preprocess_and_parse(src_fail_def, &st);
+    let res_fail_def = Assembler::new().assemble(0x0800, &ai_fail_def);
+    assert_eq!(
+        res_fail_def,
+        Err(crate::LdastaError::AssertionFailed {
+            pc: 0x0882,
+            msg: "Assertion failed: 130 <= 128".to_string()
+        })
+    );
+
+    // Comparison operators in assertions
+    let op_src = concat!(
+        ".assert 5 == 5\n",
+        ".assert 5 != 6\n",
+        ".assert 4 < 5\n",
+        ".assert 5 <= 5\n",
+        ".assert 6 > 5\n",
+        ".assert 5 >= 5\n"
+    );
+    let ai_ops = preprocess_and_parse(op_src, &st);
+    assert!(Assembler::new().assemble(0x0800, &ai_ops).is_ok());
+
+    // asm! macro
+    let asm_res = crate::asm!(0x0800, ".assert 10 > 5\n rts").unwrap();
+    assert_eq!(asm_res.data, vec![0x60]);
+}
+
 fn hexchars(src: &[u8]) -> String {
     src.iter()
         .map(|b| format!("{:02X} ", b))

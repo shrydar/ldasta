@@ -41,7 +41,7 @@ pub mod utils;
 #[cfg(test)]
 mod tests;
 
-pub use assembler::parser::{Instruction, Item, Operand};
+pub use assembler::parser::{CompareOp, Instruction, Item, Operand};
 pub use assembler::{Assembler, preprocess_and_parse};
 use std::collections::HashMap;
 pub use utils::DataChunk;
@@ -62,6 +62,10 @@ pub enum LdastaError {
     ParserFailure(String),
     DivisionByZero,
     InvalidAddressingMode,
+    ByteOutOfRange { pc: Address, value: usize },
+    OriginBackwards { pc: Address, target: Address },
+    InvalidAlignment { pc: Address, boundary: usize },
+    AssertionFailed { pc: Address, msg: String },
 }
 
 impl std::fmt::Display for LdastaError {
@@ -76,6 +80,26 @@ impl std::fmt::Display for LdastaError {
             Self::ParserFailure(msg) => write!(f, "Assembly parsing failed: {}", msg),
             Self::DivisionByZero => write!(f, "Division or modulo by zero in expression"),
             Self::InvalidAddressingMode => write!(f, "Invalid addressing mode for instruction"),
+            Self::ByteOutOfRange { pc, value } => write!(
+                f,
+                "Byte value out of range (0-255) at ${:04X}: {}",
+                pc, value
+            ),
+            Self::OriginBackwards { pc, target } => write!(
+                f,
+                "Origin cannot move backwards from ${:04X} to ${:04X}",
+                pc, target
+            ),
+            Self::InvalidAlignment { pc, boundary } => write!(
+                f,
+                "Invalid alignment boundary {} at ${:04X}",
+                boundary, pc
+            ),
+            Self::AssertionFailed { pc, msg } => write!(
+                f,
+                "Assertion failed at ${:04X}: {}",
+                pc, msg
+            ),
         }
     }
 }

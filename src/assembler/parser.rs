@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 use crate::Address;
+use crate::LdastaError;
 use crate::SymbolTable;
 use crate::opcodes::Operation;
 use nom::multi::separated_list1;
@@ -17,7 +18,7 @@ use nom::{
 use std::num::ParseIntError;
 use std::str::FromStr;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Expression {
     Literal {
         v: Address,
@@ -33,37 +34,196 @@ pub enum Expression {
         lhs: Box<Expression>,
         rhs: Box<Expression>,
     },
+    Product {
+        lhs: Box<Expression>,
+        rhs: Box<Expression>,
+    },
+    Quotient {
+        lhs: Box<Expression>,
+        rhs: Box<Expression>,
+    },
+    Remainder {
+        lhs: Box<Expression>,
+        rhs: Box<Expression>,
+    },
+    ShiftLeft {
+        lhs: Box<Expression>,
+        rhs: Box<Expression>,
+    },
+    ShiftRight {
+        lhs: Box<Expression>,
+        rhs: Box<Expression>,
+    },
+    BitAnd {
+        lhs: Box<Expression>,
+        rhs: Box<Expression>,
+    },
+    BitXor {
+        lhs: Box<Expression>,
+        rhs: Box<Expression>,
+    },
+    BitOr {
+        lhs: Box<Expression>,
+        rhs: Box<Expression>,
+    },
+    LoByte {
+        e: Box<Expression>,
+    },
+    HiByte {
+        e: Box<Expression>,
+    },
+    Neg {
+        e: Box<Expression>,
+    },
+    BitNot {
+        e: Box<Expression>,
+    },
 }
 
 impl Expression {
-    pub fn evaluate_with(&self, store: &SymbolTable) -> Address {
+    pub fn evaluate_with(&self, store: &SymbolTable) -> Result<Address, LdastaError> {
         match self {
-            Self::Literal { v } => *v,
+            Self::Literal { v } => Ok(*v),
             Self::Identifier { n } => match store.get(n) {
-                Some(v) => *v,
-                None => 0,
+                Some(v) => Ok(*v),
+                None => Ok(0),
             },
-            Self::Sum { lhs, rhs } => lhs.evaluate_with(store) + rhs.evaluate_with(store),
-            Self::Diff { lhs, rhs } => lhs.evaluate_with(store) - rhs.evaluate_with(store),
+            Self::Sum { lhs, rhs } => {
+                Ok((lhs.evaluate_with(store)? + rhs.evaluate_with(store)?) & 0xffff)
+            }
+            Self::Diff { lhs, rhs } => {
+                Ok(lhs
+                    .evaluate_with(store)?
+                    .wrapping_sub(rhs.evaluate_with(store)?)
+                    & 0xffff)
+            }
+            Self::Product { lhs, rhs } => {
+                Ok((lhs.evaluate_with(store)?.wrapping_mul(rhs.evaluate_with(store)?)) & 0xffff)
+            }
+            Self::Quotient { lhs, rhs } => {
+                let r = rhs.evaluate_with(store)?;
+                if r == 0 {
+                    return Err(LdastaError::DivisionByZero);
+                }
+                Ok((lhs.evaluate_with(store)? / r) & 0xffff)
+            }
+            Self::Remainder { lhs, rhs } => {
+                let r = rhs.evaluate_with(store)?;
+                if r == 0 {
+                    return Err(LdastaError::DivisionByZero);
+                }
+                Ok((lhs.evaluate_with(store)? % r) & 0xffff)
+            }
+            Self::ShiftLeft { lhs, rhs } => {
+                let l = lhs.evaluate_with(store)?;
+                let r = rhs.evaluate_with(store)?;
+                if r >= 16 {
+                    Ok(0)
+                } else {
+                    Ok((l << r) & 0xffff)
+                }
+            }
+            Self::ShiftRight { lhs, rhs } => {
+                let l = lhs.evaluate_with(store)?;
+                let r = rhs.evaluate_with(store)?;
+                if r >= 16 {
+                    Ok(0)
+                } else {
+                    Ok((l >> r) & 0xffff)
+                }
+            }
+            Self::BitAnd { lhs, rhs } => {
+                Ok((lhs.evaluate_with(store)? & rhs.evaluate_with(store)?) & 0xffff)
+            }
+            Self::BitXor { lhs, rhs } => {
+                Ok((lhs.evaluate_with(store)? ^ rhs.evaluate_with(store)?) & 0xffff)
+            }
+            Self::BitOr { lhs, rhs } => {
+                Ok((lhs.evaluate_with(store)? | rhs.evaluate_with(store)?) & 0xffff)
+            }
+            Self::LoByte { e } => Ok(e.evaluate_with(store)? & 0xff),
+            Self::HiByte { e } => Ok((e.evaluate_with(store)? >> 8) & 0xff),
+            Self::Neg { e } => Ok((0usize.wrapping_sub(e.evaluate_with(store)?)) & 0xffff),
+            Self::BitNot { e } => Ok((!e.evaluate_with(store)?) & 0xffff),
         }
     }
-    fn diff(lhs: Expression, rhs: Expression) -> Expression {
+    pub fn diff(lhs: Expression, rhs: Expression) -> Expression {
         Expression::Diff {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
         }
     }
-    fn sum(lhs: Expression, rhs: Expression) -> Expression {
+    pub fn sum(lhs: Expression, rhs: Expression) -> Expression {
         Expression::Sum {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
         }
     }
-    fn literal(v: Address) -> Expression {
-        Expression::Literal { v: v }
+    pub fn product(lhs: Expression, rhs: Expression) -> Expression {
+        Expression::Product {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
     }
-    fn identifier(n: &str) -> Expression {
+    pub fn quotient(lhs: Expression, rhs: Expression) -> Expression {
+        Expression::Quotient {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
+    }
+    pub fn remainder(lhs: Expression, rhs: Expression) -> Expression {
+        Expression::Remainder {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
+    }
+    pub fn shift_left(lhs: Expression, rhs: Expression) -> Expression {
+        Expression::ShiftLeft {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
+    }
+    pub fn shift_right(lhs: Expression, rhs: Expression) -> Expression {
+        Expression::ShiftRight {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
+    }
+    pub fn bit_and(lhs: Expression, rhs: Expression) -> Expression {
+        Expression::BitAnd {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
+    }
+    pub fn bit_xor(lhs: Expression, rhs: Expression) -> Expression {
+        Expression::BitXor {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
+    }
+    pub fn bit_or(lhs: Expression, rhs: Expression) -> Expression {
+        Expression::BitOr {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }
+    }
+    pub fn literal(v: Address) -> Expression {
+        Expression::Literal { v }
+    }
+    pub fn identifier(n: &str) -> Expression {
         Expression::Identifier { n: n.into() }
+    }
+    pub fn lo_byte(e: Expression) -> Expression {
+        Expression::LoByte { e: Box::new(e) }
+    }
+    pub fn hi_byte(e: Expression) -> Expression {
+        Expression::HiByte { e: Box::new(e) }
+    }
+    pub fn neg(e: Expression) -> Expression {
+        Expression::Neg { e: Box::new(e) }
+    }
+    pub fn bit_not(e: Expression) -> Expression {
+        Expression::BitNot { e: Box::new(e) }
     }
 }
 
@@ -76,6 +236,7 @@ pub enum Operand {
     AbsoluteCommaY { e: Expression }, //   "    "   "  "
     IndirectIndexed { e: Expression },
     IndexedIndirect { e: Expression },
+    Indirect { e: Expression },
 }
 
 #[derive(Debug, PartialEq)]
@@ -109,13 +270,40 @@ fn parse_decimal(input: &str) -> IResult<&str, Address> {
 
 fn parse_hex(input: &str) -> IResult<&str, Address> {
     fn tohex(x: &str) -> Result<Address, ParseIntError> {
-        Address::from_str_radix(x, 16)
+        let clean: String = x.chars().filter(|c| *c != '_').collect();
+        Address::from_str_radix(&clean, 16)
     }
-    preceded(space0, preceded(tag("$"), map_res(hex_digit1, tohex)))(input)
+    preceded(
+        space0,
+        preceded(
+            tag("$"),
+            map_res(
+                recognize(pair(hex_digit1, many0(alt((hex_digit1, tag("_")))))),
+                tohex,
+            ),
+        ),
+    )(input)
+}
+
+fn parse_binary(input: &str) -> IResult<&str, Address> {
+    fn tobin(x: &str) -> Result<Address, ParseIntError> {
+        let clean: String = x.chars().filter(|c| *c != '_').collect();
+        Address::from_str_radix(&clean, 2)
+    }
+    preceded(
+        space0,
+        preceded(
+            tag("%"),
+            map_res(
+                recognize(pair(one_of("01"), many0(one_of("01_")))),
+                tobin,
+            ),
+        ),
+    )(input)
 }
 
 fn parse_integer(input: &str) -> IResult<&str, Address> {
-    alt((parse_hex, parse_decimal))(input)
+    alt((parse_hex, parse_binary, parse_decimal))(input)
 }
 
 fn parse_identifier(input: &str) -> IResult<&str, &str> {
@@ -163,24 +351,83 @@ fn parse_identifier_expr(input: &str) -> IResult<&str, Expression> {
         .map(|(next_input, res)| (next_input, Expression::Identifier { n: res.to_string() }))
 }
 
+fn parse_paren_expr(input: &str) -> IResult<&str, Expression> {
+    delimited(
+        delimited(space0, char('('), space0),
+        parse_expr,
+        delimited(space0, char(')'), space0),
+    )(input)
+}
+
 fn parse_primary_expr(input: &str) -> IResult<&str, Expression> {
-    alt((parse_integer_expr, parse_identifier_expr))(input)
+    alt((parse_integer_expr, parse_identifier_expr, parse_paren_expr))(input)
 }
 
-fn parse_term_expr(input: &str) -> IResult<&str, Expression> {
-    parse_primary_expr(input)
+fn parse_lo_expr(input: &str) -> IResult<&str, Expression> {
+    preceded(
+        delimited(space0, char('<'), space0),
+        parse_unary_expr,
+    )(input)
+    .map(|(next_input, res)| (next_input, Expression::LoByte { e: Box::new(res) }))
 }
 
-fn parse_expr(input: &str) -> IResult<&str, Expression> {
-    let (input, mut expr) = parse_term_expr(input)?;
+fn parse_hi_expr(input: &str) -> IResult<&str, Expression> {
+    preceded(
+        delimited(space0, char('>'), space0),
+        parse_unary_expr,
+    )(input)
+    .map(|(next_input, res)| (next_input, Expression::HiByte { e: Box::new(res) }))
+}
 
-    // Parse zero or more trailing operators and terms
+fn parse_neg_expr(input: &str) -> IResult<&str, Expression> {
+    preceded(
+        delimited(space0, char('-'), space0),
+        parse_unary_expr,
+    )(input)
+    .map(|(next_input, res)| (next_input, Expression::Neg { e: Box::new(res) }))
+}
+
+fn parse_not_expr(input: &str) -> IResult<&str, Expression> {
+    preceded(
+        delimited(space0, char('~'), space0),
+        parse_unary_expr,
+    )(input)
+    .map(|(next_input, res)| (next_input, Expression::BitNot { e: Box::new(res) }))
+}
+
+fn parse_unary_expr(input: &str) -> IResult<&str, Expression> {
+    alt((
+        parse_lo_expr,
+        parse_hi_expr,
+        parse_neg_expr,
+        parse_not_expr,
+        parse_primary_expr,
+    ))(input)
+}
+
+fn parse_multiplicative_expr(input: &str) -> IResult<&str, Expression> {
+    let (input, mut expr) = parse_unary_expr(input)?;
+    let (input, reminders) = many0(tuple((
+        delimited(space0, one_of("*/%"), space0),
+        parse_unary_expr,
+    )))(input)?;
+    for (op, next_expr) in reminders {
+        expr = match op {
+            '*' => Expression::product(expr, next_expr),
+            '/' => Expression::quotient(expr, next_expr),
+            '%' => Expression::remainder(expr, next_expr),
+            _ => unreachable!(),
+        };
+    }
+    Ok((input, expr))
+}
+
+fn parse_additive_expr(input: &str) -> IResult<&str, Expression> {
+    let (input, mut expr) = parse_multiplicative_expr(input)?;
     let (input, reminders) = many0(tuple((
         delimited(space0, one_of("+-"), space0),
-        parse_term_expr,
+        parse_multiplicative_expr,
     )))(input)?;
-
-    // Fold left to establish left-associativity
     for (op, next_expr) in reminders {
         expr = match op {
             '+' => Expression::sum(expr, next_expr),
@@ -188,8 +435,63 @@ fn parse_expr(input: &str) -> IResult<&str, Expression> {
             _ => unreachable!(),
         };
     }
-
     Ok((input, expr))
+}
+
+fn parse_shift_expr(input: &str) -> IResult<&str, Expression> {
+    let (input, mut expr) = parse_additive_expr(input)?;
+    let (input, reminders) = many0(tuple((
+        delimited(space0, alt((tag("<<"), tag(">>"))), space0),
+        parse_additive_expr,
+    )))(input)?;
+    for (op, next_expr) in reminders {
+        expr = match op {
+            "<<" => Expression::shift_left(expr, next_expr),
+            ">>" => Expression::shift_right(expr, next_expr),
+            _ => unreachable!(),
+        };
+    }
+    Ok((input, expr))
+}
+
+fn parse_bitand_expr(input: &str) -> IResult<&str, Expression> {
+    let (input, mut expr) = parse_shift_expr(input)?;
+    let (input, reminders) = many0(tuple((
+        delimited(space0, char('&'), space0),
+        parse_shift_expr,
+    )))(input)?;
+    for (_, next_expr) in reminders {
+        expr = Expression::bit_and(expr, next_expr);
+    }
+    Ok((input, expr))
+}
+
+fn parse_bitxor_expr(input: &str) -> IResult<&str, Expression> {
+    let (input, mut expr) = parse_bitand_expr(input)?;
+    let (input, reminders) = many0(tuple((
+        delimited(space0, char('^'), space0),
+        parse_bitand_expr,
+    )))(input)?;
+    for (_, next_expr) in reminders {
+        expr = Expression::bit_xor(expr, next_expr);
+    }
+    Ok((input, expr))
+}
+
+fn parse_bitor_expr(input: &str) -> IResult<&str, Expression> {
+    let (input, mut expr) = parse_bitxor_expr(input)?;
+    let (input, reminders) = many0(tuple((
+        delimited(space0, char('|'), space0),
+        parse_bitxor_expr,
+    )))(input)?;
+    for (_, next_expr) in reminders {
+        expr = Expression::bit_or(expr, next_expr);
+    }
+    Ok((input, expr))
+}
+
+pub fn parse_expr(input: &str) -> IResult<&str, Expression> {
+    parse_bitor_expr(input)
 }
 
 fn parse_operation(input: &str) -> IResult<&str, Operation> {
@@ -229,12 +531,17 @@ fn parse_operand(input: &str) -> IResult<&str, Operand> {
         delimited(tag("("), parse_expr, tag(",x)"))(input)
             .map(|(ni, e)| (ni, Operand::IndexedIndirect { e: e }))
     }
+    fn indirect(input: &str) -> IResult<&str, Operand> {
+        delimited(tag("("), parse_expr, tag(")"))(input)
+            .map(|(ni, e)| (ni, Operand::Indirect { e: e }))
+    }
     delimited(
         space0,
         alt((
             immediate,
             indirect_indexed,
             indexed_indirect,
+            indirect,
             absolute_comma_x,
             absolute_comma_y,
             absolute,
@@ -444,6 +751,11 @@ mod tests {
         let tests = [
             ("$d020", Ok(("", 53280))),
             ("$D418", Ok(("", 54296))),
+            ("$12_34", Ok(("", 0x1234))),
+            ("%10100101", Ok(("", 165))),
+            ("%0", Ok(("", 0))),
+            ("%1", Ok(("", 1))),
+            ("%1100_1010", Ok(("", 0xca))),
             ("044c.", Ok(("c.", 44))),
         ];
         for (input, expected_res) in tests {
@@ -475,9 +787,49 @@ mod tests {
                     },
                 )),
             ),
+            (
+                "<$d020",
+                Ok((
+                    "",
+                    Expression::LoByte {
+                        e: Box::new(Expression::Literal { v: 53280 }),
+                    },
+                )),
+            ),
+            (
+                ">$D418",
+                Ok((
+                    "",
+                    Expression::HiByte {
+                        e: Box::new(Expression::Literal { v: 54296 }),
+                    },
+                )),
+            ),
+            (
+                "<dave.",
+                Ok((
+                    ".",
+                    Expression::LoByte {
+                        e: Box::new(Expression::Identifier {
+                            n: "dave".to_string(),
+                        }),
+                    },
+                )),
+            ),
+            (
+                ">dave.",
+                Ok((
+                    ".",
+                    Expression::HiByte {
+                        e: Box::new(Expression::Identifier {
+                            n: "dave".to_string(),
+                        }),
+                    },
+                )),
+            ),
         ];
         for (input, expected_res) in tests {
-            let res = parse_term_expr(input);
+            let res = parse_unary_expr(input);
             assert_eq!(res, expected_res);
         }
     }
@@ -488,11 +840,17 @@ mod tests {
         let i = Expression::identifier;
         let s = Expression::sum;
         let d = Expression::diff;
+        let l = Expression::literal;
+        let lo = Expression::lo_byte;
+        let hi = Expression::hi_byte;
 
         let tests = [
             ("*+b+c", Ok(("", s(s(i("*"), i("b")), i("c"))))),
             ("a-b+c", Ok(("", s(d(i("a"), i("b")), i("c"))))),
             ("a-b-c", Ok(("", d(d(i("a"), i("b")), i("c"))))),
+            ("<$1234+5", Ok(("", s(lo(l(0x1234)), l(5))))),
+            (">$d020-1", Ok(("", d(hi(l(0xd020)), l(1))))),
+            ("<($1234+5)", Ok(("", lo(s(l(0x1234), l(5)))))),
         ];
         for (input, expected_res) in tests {
             let res = parse_expr(input);
@@ -521,13 +879,21 @@ mod tests {
     #[test]
     fn test_operands() {
         let i = Expression::literal;
+        let lo = Expression::lo_byte;
+        let hi = Expression::hi_byte;
         let tests = [
             (" #23   ", Ok(("", Operand::Immediate { e: i(23) }))),
+            (" #<23   ", Ok(("", Operand::Immediate { e: lo(i(23)) }))),
+            (" #>23   ", Ok(("", Operand::Immediate { e: hi(i(23)) }))),
+            (" #<$1234 ", Ok(("", Operand::Immediate { e: lo(i(0x1234)) }))),
+            (" #>$1234 ", Ok(("", Operand::Immediate { e: hi(i(0x1234)) }))),
             ("  23   ", Ok(("", Operand::Absolute { e: i(23) }))),
             ("  23,x ", Ok(("", Operand::AbsoluteCommaX { e: i(23) }))),
             ("  23,y ", Ok(("", Operand::AbsoluteCommaY { e: i(23) }))),
             (" (23),y", Ok(("", Operand::IndirectIndexed { e: i(23) }))),
             (" (23,x)", Ok(("", Operand::IndexedIndirect { e: i(23) }))),
+            (" ($23) ", Ok(("", Operand::Indirect { e: i(0x23) }))),
+            (" ($ac00) ", Ok(("", Operand::Indirect { e: i(0xac00) }))),
         ];
         for (input, expected_res) in tests {
             let res = parse_operand(input);
@@ -680,10 +1046,227 @@ mod tests {
                     ),
                 )),
             ),
+            (
+                " lda#<$1234          ",
+                Ok((
+                    "",
+                    Instruction::new(
+                        Operation::LDA,
+                        Operand::Immediate {
+                            e: Expression::lo_byte(Expression::literal(0x1234)),
+                        },
+                    ),
+                )),
+            ),
+            (
+                " lda#>$1234          ",
+                Ok((
+                    "",
+                    Instruction::new(
+                        Operation::LDA,
+                        Operand::Immediate {
+                            e: Expression::hi_byte(Expression::literal(0x1234)),
+                        },
+                    ),
+                )),
+            ),
+            (
+                " jmp ($ac00)         ",
+                Ok((
+                    "",
+                    Instruction::new(
+                        Operation::JMP,
+                        Operand::Indirect {
+                            e: Expression::literal(0xac00),
+                        },
+                    ),
+                )),
+            ),
         ];
         for (input, expected_res) in tests {
             let res = parse_instruction(input);
             assert_eq!(res, expected_res);
         }
+    }
+
+    #[test]
+    fn test_lo_hi_evaluation() {
+        let mut st = SymbolTable::new();
+        st.set_label("symbol", 0x1234);
+
+        let lo_lit = Expression::lo_byte(Expression::literal(0x1234));
+        assert_eq!(lo_lit.evaluate_with(&st), Ok(0x34));
+
+        let hi_lit = Expression::hi_byte(Expression::literal(0x1234));
+        assert_eq!(hi_lit.evaluate_with(&st), Ok(0x12));
+
+        let lo_sym = Expression::lo_byte(Expression::identifier("symbol"));
+        assert_eq!(lo_sym.evaluate_with(&st), Ok(0x34));
+
+        let hi_sym = Expression::hi_byte(Expression::identifier("symbol"));
+        assert_eq!(hi_sym.evaluate_with(&st), Ok(0x12));
+    }
+
+    #[test]
+    fn test_lo_hi_assembly() {
+        use crate::Assembler;
+
+        let ai_lo = parse_lines(["lda#<$1234"]);
+        let res_lo = Assembler::new().assemble(0x0800, &ai_lo).unwrap();
+
+        let ai_34 = parse_lines(["lda#$34"]);
+        let res_34 = Assembler::new().assemble(0x0800, &ai_34).unwrap();
+
+        assert_eq!(res_lo.data, res_34.data);
+        assert_eq!(res_lo.data, vec![0xa9, 0x34]);
+
+        let ai_hi = parse_lines(["lda#>$1234"]);
+        let res_hi = Assembler::new().assemble(0x0800, &ai_hi).unwrap();
+
+        let ai_12 = parse_lines(["lda#$12"]);
+        let res_12 = Assembler::new().assemble(0x0800, &ai_12).unwrap();
+
+        assert_eq!(res_hi.data, res_12.data);
+        assert_eq!(res_hi.data, vec![0xa9, 0x12]);
+    }
+
+    #[test]
+    fn test_operator_precedence_and_evaluation() {
+        let st = SymbolTable::new();
+
+        // 2 + 3 * 4 == 14
+        let (_, e1) = parse_expr("2 + 3 * 4").unwrap();
+        assert_eq!(e1.evaluate_with(&st), Ok(14));
+
+        // (2 + 3) * 4 == 20
+        let (_, e2) = parse_expr("(2 + 3) * 4").unwrap();
+        assert_eq!(e2.evaluate_with(&st), Ok(20));
+
+        // 24 / 4 / 2 == 3 (left-associative)
+        let (_, e3) = parse_expr("24 / 4 / 2").unwrap();
+        assert_eq!(e3.evaluate_with(&st), Ok(3));
+
+        // 100 % 30 % 7 == 3 (left-associative)
+        let (_, e4) = parse_expr("100 % 30 % 7").unwrap();
+        assert_eq!(e4.evaluate_with(&st), Ok(3));
+
+        // 1 + 2 << 3 == 24 (additive > shift)
+        let (_, e5) = parse_expr("1 + 2 << 3").unwrap();
+        assert_eq!(e5.evaluate_with(&st), Ok(24));
+
+        // 16 >> 1 + 1 == 4 (additive > shift)
+        let (_, e6) = parse_expr("16 >> 1 + 1").unwrap();
+        assert_eq!(e6.evaluate_with(&st), Ok(4));
+
+        // bitwise: | < ^ < &
+        // 1 | 2 ^ 3 & 4
+        // 3 & 4 = 0, 2 ^ 0 = 2, 1 | 2 = 3
+        let (_, e7) = parse_expr("1 | 2 ^ 3 & 4").unwrap();
+        assert_eq!(e7.evaluate_with(&st), Ok(3));
+
+        // Unary operators
+        let (_, e8) = parse_expr("~%1010").unwrap();
+        assert_eq!(e8.evaluate_with(&st), Ok(0xfff5));
+
+        let (_, e9) = parse_expr("-5").unwrap();
+        assert_eq!(e9.evaluate_with(&st), Ok(0xfffb));
+
+        // Unary < and > with shifts
+        let (_, e10) = parse_expr("<($1234 >> 4)").unwrap();
+        assert_eq!(e10.evaluate_with(&st), Ok(0x23));
+
+        let (_, e11) = parse_expr(">($1234 << 4)").unwrap();
+        assert_eq!(e11.evaluate_with(&st), Ok(0x23));
+
+        let (_, e12) = parse_expr("<$1234 >> 4").unwrap();
+        assert_eq!(e12.evaluate_with(&st), Ok(0x03));
+    }
+
+    #[test]
+    fn test_disambiguation() {
+        let mut st = SymbolTable::new();
+        st.set_label("*", 0x1000);
+
+        // * as current PC vs multiplication
+        let (_, e1) = parse_expr("* * 2").unwrap();
+        assert_eq!(e1.evaluate_with(&st), Ok(0x2000));
+
+        let (_, e2) = parse_expr("2 * *").unwrap();
+        assert_eq!(e2.evaluate_with(&st), Ok(0x2000));
+
+        let (_, e3) = parse_expr("* + 4").unwrap();
+        assert_eq!(e3.evaluate_with(&st), Ok(0x1004));
+
+        // % as binary literal vs modulo
+        let (_, e4) = parse_expr("%1010 % 3").unwrap();
+        assert_eq!(e4.evaluate_with(&st), Ok(1));
+
+        let (_, e5) = parse_expr("%1100 & %1010").unwrap();
+        assert_eq!(e5.evaluate_with(&st), Ok(8));
+
+        let (_, e6) = parse_expr("10 % %11").unwrap();
+        assert_eq!(e6.evaluate_with(&st), Ok(1));
+    }
+
+    #[test]
+    fn test_division_by_zero_evaluation() {
+        let st = SymbolTable::new();
+
+        let (_, e1) = parse_expr("10 / 0").unwrap();
+        assert_eq!(e1.evaluate_with(&st), Err(LdastaError::DivisionByZero));
+
+        let (_, e2) = parse_expr("10 % 0").unwrap();
+        assert_eq!(e2.evaluate_with(&st), Err(LdastaError::DivisionByZero));
+
+        let (_, e3) = parse_expr("10 / (5 - 5)").unwrap();
+        assert_eq!(e3.evaluate_with(&st), Err(LdastaError::DivisionByZero));
+    }
+
+    #[test]
+    fn test_indirect_jmp_assembly() {
+        use crate::Assembler;
+
+        let ai = parse_lines(["jmp ($ac00)"]);
+        let res = Assembler::new().assemble(0x0800, &ai).unwrap();
+        assert_eq!(res.data, vec![0x6c, 0x00, 0xac]);
+
+        let ai_zp = parse_lines(["jmp ($20)"]);
+        let res_zp = Assembler::new().assemble(0x0800, &ai_zp).unwrap();
+        assert_eq!(res_zp.data, vec![0x6c, 0x20, 0x00]);
+    }
+
+    #[test]
+    fn test_invalid_indirect_assembly() {
+        use crate::Assembler;
+
+        let ai_lda = parse_lines(["lda ($ac00)"]);
+        let res_lda = Assembler::new().assemble(0x0800, &ai_lda);
+        assert_eq!(res_lda, Err(LdastaError::InvalidAddressingMode));
+
+        let ai_sta = parse_lines(["sta ($ac00)"]);
+        let res_sta = Assembler::new().assemble(0x0800, &ai_sta);
+        assert_eq!(res_sta, Err(LdastaError::InvalidAddressingMode));
+
+        let ai_jsr = parse_lines(["jsr ($ac00)"]);
+        let res_jsr = Assembler::new().assemble(0x0800, &ai_jsr);
+        assert_eq!(res_jsr, Err(LdastaError::InvalidAddressingMode));
+
+        let ai_bne = parse_lines(["bne ($ac00)"]);
+        let res_bne = Assembler::new().assemble(0x0800, &ai_bne);
+        assert_eq!(res_bne, Err(LdastaError::InvalidAddressingMode));
+    }
+
+    #[test]
+    fn test_pc_relative_assembly() {
+        use crate::Assembler;
+
+        let src = ["jmp *+4", "rts", "nop", "target:", "rts"];
+        let ai = parse_lines(src);
+        let res = Assembler::new().assemble(0x0800, &ai).unwrap();
+        // jmp at 0x0800 to *+4 (0x0804): 4c 04 08
+        // rts (0x0803): 60
+        // nop (0x0804): ea
+        // target rts (0x0805): 60
+        assert_eq!(res.data[0..3], [0x4c, 0x04, 0x08]);
     }
 }

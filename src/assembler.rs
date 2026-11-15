@@ -46,12 +46,11 @@ impl Assembler {
         let spc = self.pc;
 
         if *operand == Operand::Implicit {
-            self.emit(
-                *self
-                    .opcode_table
-                    .get(&(*operation, AddressingMode::IMP))
-                    .unwrap(),
-            )
+            if let Some(&opcode) = self.opcode_table.get(&(*operation, AddressingMode::IMP)) {
+                self.emit(opcode);
+            } else {
+                return Err(LdastaError::InvalidAddressingMode);
+            }
         } else {
             let (e, thresh, opz, opa) = match operand {
                 Operand::Implicit => unreachable!(),
@@ -65,13 +64,20 @@ impl Assembler {
                 Operand::IndexedIndirect { e } => {
                     (e, 256, AddressingMode::IZX, AddressingMode::INVALID)
                 }
+                Operand::Indirect { e } => {
+                    (e, 0, AddressingMode::INVALID, AddressingMode::IND)
+                }
             };
 
-            let v = e.evaluate_with(&self.values);
-            let rlop = self.opcode_table.get(&(*operation, AddressingMode::REL));
+            let v = e.evaluate_with(&self.values)?;
+            let is_abs = matches!(operand, Operand::Absolute { .. });
+            let rlop = if is_abs {
+                self.opcode_table.get(&(*operation, AddressingMode::REL))
+            } else {
+                None
+            };
             let zpop = self.opcode_table.get(&(*operation, opz));
-            if rlop != None {
-                let opcode = *rlop.unwrap();
+            if let Some(&opcode) = rlop {
                 self.emit(opcode);
                 let delta = v as i32 - self.pc as i32 - 1;
                 if (!first_pass) && (delta < -128 || delta > 127) {
@@ -85,10 +91,12 @@ impl Assembler {
                 let opcode = *zpop.unwrap();
                 self.emit(opcode);
                 self.emit(v as u8);
-            } else {
-                self.emit(*self.opcode_table.get(&(*operation, opa)).unwrap());
+            } else if let Some(&opcode) = self.opcode_table.get(&(*operation, opa)) {
+                self.emit(opcode);
                 self.emit((v & 0xff) as u8);
                 self.emit((v >> 8) as u8);
+            } else {
+                return Err(LdastaError::InvalidAddressingMode);
             };
         }
 
@@ -128,6 +136,7 @@ impl Assembler {
             }
             label_address_changed = false;
             for item in items.iter() {
+                self.values.set_label("*", self.pc);
                 match item {
                     Item::Comment => (),
                     Item::Label { v } => {
@@ -136,7 +145,7 @@ impl Assembler {
                             println!("{pc:04x}: {v}", pc = self.pc);
                         }
                         label_address_changed = label_address_changed
-                            || ((pass > 0) && self.values.labels[&v] != self.pc);
+                            || ((pass > 0) && self.values.labels.get(&v) != Some(&self.pc));
                         self.values.set_label(&v, self.pc);
                     }
                     Item::Dsw { v } => {
@@ -144,7 +153,8 @@ impl Assembler {
                             println!("{:04x}: .dsw, {} words:", self.pc, &v.len());
                         }
                         for e in v.iter() {
-                            let w = e.evaluate_with(&self.values);
+                            self.values.set_label("*", self.pc);
+                            let w = e.evaluate_with(&self.values)?;
                             if self.verbose {
                                 println!("    0x{:04x}", w);
                             }
@@ -163,9 +173,9 @@ impl Assembler {
                     }
                     Item::Assignment { l, e } => {
                         let l = l.to_string();
-                        let v = e.evaluate_with(&self.values);
-                        label_address_changed =
-                            label_address_changed || ((pass > 0) && self.values.labels[&l] != v);
+                        let v = e.evaluate_with(&self.values)?;
+                        label_address_changed = label_address_changed
+                            || ((pass > 0) && self.values.labels.get(&l) != Some(&v));
                         if self.verbose {
                             println!("assignment: {l} ={e:?} = ${v:04x}");
                         }

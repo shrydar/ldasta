@@ -13,7 +13,7 @@
 macro_rules! asm {
     // static source, no runtime values
     ($address:expr, $src:expr $(,)?) => {{
-        let mut st = $crate::SymbolTable::new();
+        let st = $crate::SymbolTable::new();
         let items = $crate::assembler::preprocess_and_parse($src, &st);
         $crate::assembler::Assembler::new()
             .with_values(&st)
@@ -38,6 +38,9 @@ pub mod emu;
 mod opcodes;
 pub mod utils;
 
+#[cfg(test)]
+mod tests;
+
 pub use assembler::parser::{Instruction, Item, Operand};
 pub use assembler::{Assembler, preprocess_and_parse};
 use std::collections::HashMap;
@@ -57,6 +60,8 @@ pub enum LdastaError {
     BranchOutOfRange { pc: usize, delta: i32 },
     LabelNotFound(String),
     ParserFailure(String),
+    DivisionByZero,
+    InvalidAddressingMode,
 }
 
 impl std::fmt::Display for LdastaError {
@@ -69,6 +74,8 @@ impl std::fmt::Display for LdastaError {
             ),
             Self::LabelNotFound(name) => write!(f, "Symbol not found: {}", name),
             Self::ParserFailure(msg) => write!(f, "Assembly parsing failed: {}", msg),
+            Self::DivisionByZero => write!(f, "Division or modulo by zero in expression"),
+            Self::InvalidAddressingMode => write!(f, "Invalid addressing mode for instruction"),
         }
     }
 }

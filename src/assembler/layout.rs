@@ -1100,4 +1100,39 @@ mod tests {
             "Layout symbol/size resolution did not converge within 16 passes"
         );
     }
+
+    #[test]
+    fn test_layout_with_width_hints() {
+        let st = SymbolTable::new();
+        let zp_items = preprocess_and_parse("zp_val:\n .res 1", &st);
+        let code_items = preprocess_and_parse(
+            concat!(
+                "start:\n",
+                "    lda.z zp_val\n",
+                "    sta.w $0000,x\n",
+                "    rts\n"
+            ),
+            &st,
+        );
+
+        let layout = LayoutBuilder::new()
+            .declare_section("zp")
+            .run_fixed(0x02)
+            .no_load()
+            .append_asm("zp", zp_items)
+            .declare_section("code")
+            .run_fixed(0x080d)
+            .append_asm("code", code_items)
+            .build()
+            .unwrap();
+
+        assert_eq!(layout.symbols.get("zp_val"), Some(&0x0002));
+        assert_eq!(layout.chunks.len(), 1);
+        let chunk = &layout.chunks[0];
+        assert_eq!(chunk.addr, 0x080d);
+        // lda.z zp_val -> 0xa5 0x02
+        // sta.w $0000,x -> 0x9d 0x00 0x00
+        // rts -> 0x60
+        assert_eq!(chunk.data, vec![0xa5, 0x02, 0x9d, 0x00, 0x00, 0x60]);
+    }
 }

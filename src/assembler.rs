@@ -3,7 +3,9 @@ pub mod parser;
 
 use crate::opcodes::{AddressingMode, Operation, build_opcode_table};
 use crate::utils::{DataChunk, pack16};
-use crate::{Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable};
+use crate::{
+    Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable, WidthHint,
+};
 use std::collections::HashMap;
 
 pub use layout::{LayoutBuilder, LayoutOutput, SectionInfo};
@@ -42,34 +44,62 @@ impl Assembler {
     fn assemble_instruction(
         &mut self,
         i: &Instruction,
-        first_pass: bool,
+        pass: usize,
     ) -> Result<(), LdastaError> {
-        let Instruction { operation, operand } = i;
+        let Instruction {
+            operation,
+            operand,
+            width,
+        } = i;
         let spc = self.pc;
+        let first_pass = pass == 0;
+        let final_pass = pass == 2;
 
         if *operand == Operand::Implicit {
+            if *width != WidthHint::Auto {
+                return Err(LdastaError::InvalidAddressingMode);
+            }
             if let Some(&opcode) = self.opcode_table.get(&(*operation, AddressingMode::IMP)) {
                 self.emit(opcode);
             } else {
                 return Err(LdastaError::InvalidAddressingMode);
             }
         } else {
-            let (e, thresh, opz, opa) = match operand {
+            let (e, opz, opa) = match operand {
                 Operand::Implicit => unreachable!(),
-                Operand::Immediate { e } => (e, 256, AddressingMode::IMM, AddressingMode::INVALID),
-                Operand::Absolute { e } => (e, 256, AddressingMode::AZP, AddressingMode::ABS),
-                Operand::AbsoluteCommaX { e } => (e, 256, AddressingMode::ZPX, AddressingMode::ABX),
-                Operand::AbsoluteCommaY { e } => (e, 256, AddressingMode::ZPY, AddressingMode::ABY),
+                Operand::Immediate { e } => {
+                    (e, AddressingMode::IMM, AddressingMode::INVALID)
+                }
+                Operand::Absolute { e } => {
+                    (e, AddressingMode::AZP, AddressingMode::ABS)
+                }
+                Operand::AbsoluteCommaX { e } => {
+                    (e, AddressingMode::ZPX, AddressingMode::ABX)
+                }
+                Operand::AbsoluteCommaY { e } => {
+                    (e, AddressingMode::ZPY, AddressingMode::ABY)
+                }
                 Operand::IndirectIndexed { e } => {
-                    (e, 256, AddressingMode::IZY, AddressingMode::INVALID)
+                    (e, AddressingMode::IZY, AddressingMode::INVALID)
                 }
                 Operand::IndexedIndirect { e } => {
-                    (e, 256, AddressingMode::IZX, AddressingMode::INVALID)
+                    (e, AddressingMode::IZX, AddressingMode::INVALID)
                 }
                 Operand::Indirect { e } => {
-                    (e, 0, AddressingMode::INVALID, AddressingMode::IND)
+                    (e, AddressingMode::INVALID, AddressingMode::IND)
                 }
             };
+
+            let allows_width_hint = matches!(
+                operand,
+                Operand::Absolute { .. }
+                    | Operand::AbsoluteCommaX { .. }
+                    | Operand::AbsoluteCommaY { .. }
+            );
+
+            if !allows_width_hint && *width != WidthHint::Auto {
+                return Err(LdastaError::InvalidAddressingMode);
+            }
 
             let v = e.evaluate_with(&self.values)?;
             let is_abs = matches!(operand, Operand::Absolute { .. });
@@ -79,27 +109,56 @@ impl Assembler {
                 None
             };
             let zpop = self.opcode_table.get(&(*operation, opz));
-            if let Some(&opcode) = rlop {
-                self.emit(opcode);
-                let delta = v as i32 - self.pc as i32 - 1;
-                if (!first_pass) && (delta < -128 || delta > 127) {
-                    return Err(LdastaError::BranchOutOfRange {
-                        pc: self.pc,
-                        delta: delta,
-                    });
+            let absop = self.opcode_table.get(&(*operation, opa));
+
+            match width {
+                WidthHint::ZeroPage => {
+                    if let Some(&opcode) = zpop {
+                        if final_pass && v > 0xff {
+                            return Err(LdastaError::ByteOutOfRange {
+                                pc: spc,
+                                value: v,
+                            });
+                        }
+                        self.emit(opcode);
+                        self.emit((v & 0xff) as u8);
+                    } else {
+                        return Err(LdastaError::InvalidAddressingMode);
+                    }
                 }
-                self.emit((delta & 0xff) as u8);
-            } else if v < thresh && None != zpop {
-                let opcode = *zpop.unwrap();
-                self.emit(opcode);
-                self.emit(v as u8);
-            } else if let Some(&opcode) = self.opcode_table.get(&(*operation, opa)) {
-                self.emit(opcode);
-                self.emit((v & 0xff) as u8);
-                self.emit((v >> 8) as u8);
-            } else {
-                return Err(LdastaError::InvalidAddressingMode);
-            };
+                WidthHint::Word => {
+                    if let Some(&opcode) = absop {
+                        self.emit(opcode);
+                        self.emit((v & 0xff) as u8);
+                        self.emit(((v >> 8) & 0xff) as u8);
+                    } else {
+                        return Err(LdastaError::InvalidAddressingMode);
+                    }
+                }
+                WidthHint::Auto => {
+                    if let Some(&opcode) = rlop {
+                        self.emit(opcode);
+                        let delta = v as i32 - self.pc as i32 - 1;
+                        if (!first_pass) && (delta < -128 || delta > 127) {
+                            return Err(LdastaError::BranchOutOfRange {
+                                pc: self.pc,
+                                delta,
+                            });
+                        }
+                        self.emit((delta & 0xff) as u8);
+                    } else if v < 256 && zpop.is_some() {
+                        let opcode = *zpop.unwrap();
+                        self.emit(opcode);
+                        self.emit(v as u8);
+                    } else if let Some(&opcode) = absop {
+                        self.emit(opcode);
+                        self.emit((v & 0xff) as u8);
+                        self.emit(((v >> 8) & 0xff) as u8);
+                    } else {
+                        return Err(LdastaError::InvalidAddressingMode);
+                    }
+                }
+            }
         }
 
         let e = self.result.len();
@@ -317,7 +376,7 @@ impl Assembler {
                     self.values.set_label(&l, v);
                 }
                 Item::Instruction { i } => {
-                    self.assemble_instruction(i, pass == 0)?;
+                    self.assemble_instruction(i, pass)?;
                 }
             }
         }

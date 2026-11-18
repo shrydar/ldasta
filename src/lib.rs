@@ -41,7 +41,7 @@ pub mod utils;
 #[cfg(test)]
 mod tests;
 
-pub use assembler::parser::{CompareOp, Instruction, Item, Operand};
+pub use assembler::parser::{CompareOp, Instruction, Item, Operand, WidthHint};
 pub use assembler::{
     Assembler, LayoutBuilder, LayoutOutput, SectionInfo, preprocess_and_parse,
 };

@@ -272,17 +272,34 @@ pub enum Operand {
     Indirect { e: Expression },
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum WidthHint {
+    Auto,
+    ZeroPage, // .z
+    Word,     // .w
+}
+
 #[derive(Debug, PartialEq, Clone)]
 pub struct Instruction {
     pub operation: Operation,
     pub operand: Operand,
+    pub width: WidthHint,
 }
 
 impl Instruction {
-    fn new(c: Operation, e: Operand) -> Instruction {
+    pub fn new(c: Operation, e: Operand) -> Instruction {
         Instruction {
             operation: c,
             operand: e,
+            width: WidthHint::Auto,
+        }
+    }
+
+    pub fn with_width(c: Operation, e: Operand, width: WidthHint) -> Instruction {
+        Instruction {
+            operation: c,
+            operand: e,
+            width,
         }
     }
 }
@@ -532,17 +549,89 @@ pub fn parse_expr(input: &str) -> IResult<&str, Expression> {
     parse_bitor_expr(input)
 }
 
-fn parse_operation(input: &str) -> IResult<&str, Operation> {
-    delimited(
-        space0,
-        recognize(tuple((
-            one_of("abcdeijklnoprstx"),
-            one_of("abcdehilmnoprstvxy"),
-            one_of("acdeiklopqrstvxy"),
-        ))), //TODO - only match words of at most three letters
-        space0,
-    )(input)
-    .map(|(next_input, res)| (next_input, res.into()))
+fn parse_operation(input: &str) -> IResult<&str, (Operation, WidthHint)> {
+    let (input, _) = space0(input)?;
+    let mut char_indices = input.char_indices();
+    let mut count = 0;
+    let mut third_end = 0;
+    while let Some((idx, ch)) = char_indices.next() {
+        if !ch.is_ascii_alphabetic() {
+            return Err(nom::Err::Error(nom::error::Error::new(
+                input,
+                nom::error::ErrorKind::Tag,
+            )))
+        }
+        count += 1;
+        if count == 3 {
+            third_end = idx + ch.len_utf8();
+            break;
+        }
+    }
+    if count < 3 {
+        return Err(nom::Err::Error(nom::error::Error::new(
+            input,
+            nom::error::ErrorKind::Tag,
+        )));
+    }
+    let mnemonic_str = &input[..third_end];
+    let op = Operation::from(mnemonic_str);
+    if op == Operation::UNKNOWN {
+        return Err(nom::Err::Error(nom::error::Error::new(
+            input,
+            nom::error::ErrorKind::Tag,
+        )));
+    }
+
+    let rest = &input[third_end..];
+    let (after_op, hint) = if rest.starts_with('.') {
+        if rest.len() >= 2 && (rest.starts_with(".z") || rest.starts_with(".Z")) {
+            let after = &rest[2..];
+            if after.is_empty() || {
+                let next_char = after.chars().next().unwrap();
+                !next_char.is_ascii_alphanumeric() && next_char != '_' && next_char != '.'
+            } {
+                (after, WidthHint::ZeroPage)
+            } else {
+                return Err(nom::Err::Error(nom::error::Error::new(
+                    rest,
+                    nom::error::ErrorKind::Tag,
+                )));
+            }
+        } else if rest.len() >= 2 && (rest.starts_with(".w") || rest.starts_with(".W")) {
+            let after = &rest[2..];
+            if after.is_empty() || {
+                let next_char = after.chars().next().unwrap();
+                !next_char.is_ascii_alphanumeric() && next_char != '_' && next_char != '.'
+            } {
+                (after, WidthHint::Word)
+            } else {
+                return Err(nom::Err::Error(nom::error::Error::new(
+                    rest,
+                    nom::error::ErrorKind::Tag,
+                )));
+            }
+        } else {
+            return Err(nom::Err::Error(nom::error::Error::new(
+                rest,
+                nom::error::ErrorKind::Tag,
+            )))
+        }
+    } else {
+        if rest.is_empty() || {
+            let next_char = rest.chars().next().unwrap();
+            !next_char.is_ascii_alphanumeric() && next_char != '_'
+        } {
+            (rest, WidthHint::Auto)
+        } else {
+            return Err(nom::Err::Error(nom::error::Error::new(
+                input,
+                nom::error::ErrorKind::Tag,
+            )))
+        }
+    };
+
+    let (remaining, _) = space0(after_op)?;
+    Ok((remaining, (op, hint)))
 }
 
 fn parse_operand(input: &str) -> IResult<&str, Operand> {
@@ -591,18 +680,26 @@ fn parse_operand(input: &str) -> IResult<&str, Operand> {
 fn parse_instruction(input: &str) -> IResult<&str, Instruction> {
     fn explicit_oper(input: &str) -> IResult<&str, Instruction> {
         tuple((parse_operation, space0, parse_operand))(input).map(
-            |(next_input, (operation, _, operand))| {
-                (next_input, Instruction { operation, operand })
+            |(next_input, ((operation, width), _, operand))| {
+                (
+                    next_input,
+                    Instruction {
+                        operation,
+                        operand,
+                        width,
+                    },
+                )
             },
         )
     }
     fn implicit_oper(input: &str) -> IResult<&str, Instruction> {
-        parse_operation(input).map(|(next_input, operation)| {
+        parse_operation(input).map(|(next_input, (operation, width))| {
             (
                 next_input,
                 Instruction {
                     operation,
                     operand: Operand::Implicit,
+                    width,
                 },
             )
         })
@@ -899,9 +996,20 @@ mod tests {
         assert_eq!(res, Ok(("fruit", "_3smol")));
 
         let res = parse_operation("lda:");
-        assert_eq!(res, Ok((":", Operation::LDA)));
+        assert_eq!(res, Ok((":", (Operation::LDA, WidthHint::Auto))));
         let res = parse_operation(" rol ");
-        assert_eq!(res, Ok(("", Operation::ROL)));
+        assert_eq!(res, Ok(("", (Operation::ROL, WidthHint::Auto))));
+        let res = parse_operation("lda.z $10");
+        assert_eq!(res, Ok(("$10", (Operation::LDA, WidthHint::ZeroPage))));
+        let res = parse_operation("sta.w $0000");
+        assert_eq!(res, Ok(("$0000", (Operation::STA, WidthHint::Word))));
+        let res = parse_operation("LDA.W $00");
+        assert_eq!(res, Ok(("$00", (Operation::LDA, WidthHint::Word))));
+        let res = parse_operation("ldx.z zp,y");
+        assert_eq!(res, Ok(("zp,y", (Operation::LDX, WidthHint::ZeroPage))));
+        assert!(parse_operation("ldax $10").is_err());
+        assert!(parse_operation("lda.zp $10").is_err());
+        assert!(parse_operation("lda.foo $10").is_err());
     }
     #[test]
     fn test_term() {
@@ -1209,6 +1317,71 @@ mod tests {
                         Operand::Indirect {
                             e: Expression::literal(0xac00),
                         },
+                    ),
+                )),
+            ),
+            (
+                " lda.z $10           ",
+                Ok((
+                    "",
+                    Instruction::with_width(
+                        Operation::LDA,
+                        Operand::Absolute {
+                            e: Expression::literal(0x10),
+                        },
+                        WidthHint::ZeroPage,
+                    ),
+                )),
+            ),
+            (
+                " sta.w $0000         ",
+                Ok((
+                    "",
+                    Instruction::with_width(
+                        Operation::STA,
+                        Operand::Absolute {
+                            e: Expression::literal(0),
+                        },
+                        WidthHint::Word,
+                    ),
+                )),
+            ),
+            (
+                " lda.w $00,x         ",
+                Ok((
+                    "",
+                    Instruction::with_width(
+                        Operation::LDA,
+                        Operand::AbsoluteCommaX {
+                            e: Expression::literal(0),
+                        },
+                        WidthHint::Word,
+                    ),
+                )),
+            ),
+            (
+                " ldx.z zp,y          ",
+                Ok((
+                    "",
+                    Instruction::with_width(
+                        Operation::LDX,
+                        Operand::AbsoluteCommaY {
+                            e: Expression::identifier("zp"),
+                        },
+                        WidthHint::ZeroPage,
+                    ),
+                )),
+            ),
+            (
+                " LDA.W $00           ",
+                Ok((
+                    "",
+                    Instruction::with_width(
+                        Operation::LDA,
+                        Operand::Absolute {
+                            e: Expression::literal(0),
+                        },
+                        WidthHint::Word,
                     ),
                 )),
             ),

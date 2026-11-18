@@ -389,6 +389,155 @@ fn test_assert_directive() {
     assert_eq!(asm_res.data, vec![0x60]);
 }
 
+#[test]
+fn test_width_hints_parsing_and_self_modifying() {
+    let st = SymbolTable::new();
+
+    // lda.w $0000 -> [0xad, 0x00, 0x00]
+    let ai1 = preprocess_and_parse("lda.w $0000\n rts", &st);
+    let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
+    assert_eq!(res1.data, vec![0xad, 0x00, 0x00, 0x60]);
+
+    // sta.w $00,x -> [0x9d, 0x00, 0x00]
+    let ai2 = preprocess_and_parse("sta.w $00,x\n rts", &st);
+    let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
+    assert_eq!(res2.data, vec![0x9d, 0x00, 0x00, 0x60]);
+
+    // lda.w $05,y -> [0xb9, 0x05, 0x00]
+    let ai3 = preprocess_and_parse("lda.w $05,y\n rts", &st);
+    let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap();
+    assert_eq!(res3.data, vec![0xb9, 0x05, 0x00, 0x60]);
+
+    // ldx.w $10,y -> [0xbe, 0x10, 0x00]
+    let ai4 = preprocess_and_parse("ldx.w $10,y\n rts", &st);
+    let res4 = Assembler::new().assemble(0x0800, &ai4).unwrap();
+    assert_eq!(res4.data, vec![0xbe, 0x10, 0x00, 0x60]);
+
+    // Case-insensitivity: LDA.W $00
+    let ai5 = preprocess_and_parse("LDA.W $00\n RTS", &st);
+    let res5 = Assembler::new().assemble(0x0800, &ai5).unwrap();
+    assert_eq!(res5.data, vec![0xad, 0x00, 0x00, 0x60]);
+
+    // ldx.z zp,y -> [0xb6, 0x02]
+    let mut st_zp = SymbolTable::new();
+    st_zp.set_label("zp", 0x02);
+    let ai6 = preprocess_and_parse("ldx.z zp,y\n rts", &st_zp);
+    let res6 = Assembler::new().with_values(&st_zp).assemble(0x0800, &ai6).unwrap();
+    assert_eq!(res6.data, vec![0xb6, 0x02, 0x60]);
+
+    // asm! macro support
+    let asm_res = crate::asm!(0x0800, "lda.w $00\n rts").unwrap();
+    assert_eq!(asm_res.data, vec![0xad, 0x00, 0x00, 0x60]);
+}
+
+#[test]
+fn test_width_hints_forward_ref_stability() {
+    let st = SymbolTable::new();
+
+    // Forward-referenced zero-page label stability
+    let src = concat!(
+        "start:\n",
+        "    lda.z fwd_zp\n",
+        "    rts\n",
+        "fwd_zp = $42\n"
+    );
+    let ai = preprocess_and_parse(src, &st);
+    let res = Assembler::new().assemble(0x0800, &ai).unwrap();
+    assert_eq!(res.data, vec![0xa5, 0x42, 0x60]);
+
+    // Forward-referenced zero-page label landing >= $0100 returns ByteOutOfRange on final pass
+    let src_err = concat!(
+        "start:\n",
+        "    lda.z fwd_zp\n",
+        "    rts\n",
+        "fwd_zp = $0200\n"
+    );
+    let ai_err = preprocess_and_parse(src_err, &st);
+    let res_err = Assembler::new().assemble(0x0800, &ai_err);
+    assert_eq!(
+        res_err,
+        Err(crate::LdastaError::ByteOutOfRange {
+            pc: 0x0800,
+            value: 0x0200,
+        })
+    );
+}
+
+#[test]
+fn test_width_hints_invalid_combinations() {
+    let st = SymbolTable::new();
+
+    // inx.z -> InvalidAddressingMode (Implicit with .z)
+    let ai1 = preprocess_and_parse("inx.z", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai1),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // inx.w -> InvalidAddressingMode (Implicit with .w)
+    let ai1w = preprocess_and_parse("inx.w", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai1w),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // lda.w #$10 -> InvalidAddressingMode (Immediate with .w)
+    let ai2 = preprocess_and_parse("lda.w #$10", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai2),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // lda.z #$10 -> InvalidAddressingMode (Immediate with .z)
+    let ai2z = preprocess_and_parse("lda.z #$10", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai2z),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // bne.w target -> InvalidAddressingMode (Relative branch with .w)
+    let ai3 = preprocess_and_parse("bne.w target\n target: rts", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai3),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // bne.z target -> InvalidAddressingMode (Relative branch with .z)
+    let ai3z = preprocess_and_parse("bne.z target\n target: rts", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai3z),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // lda.z ($10),y -> InvalidAddressingMode (IndirectIndexed with .z)
+    let ai4 = preprocess_and_parse("lda.z ($10),y", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai4),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // jmp.z $0010 -> InvalidAddressingMode (JMP has no ZP mode)
+    let ai5 = preprocess_and_parse("jmp.z $0010", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai5),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // stx.w $10,y -> InvalidAddressingMode (STX has no ABY mode)
+    let ai6 = preprocess_and_parse("stx.w $10,y", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai6),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+
+    // sta.z $10,y -> InvalidAddressingMode (STA has no ZPY mode)
+    let ai7 = preprocess_and_parse("sta.z $10,y", &st);
+    assert_eq!(
+        Assembler::new().assemble(0x0800, &ai7),
+        Err(crate::LdastaError::InvalidAddressingMode)
+    );
+}
+
 fn hexchars(src: &[u8]) -> String {
     src.iter()
         .map(|b| format!("{:02X} ", b))

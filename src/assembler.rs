@@ -1,3 +1,4 @@
+pub mod layout;
 pub mod parser;
 
 use crate::opcodes::{AddressingMode, Operation, build_opcode_table};
@@ -5,6 +6,7 @@ use crate::utils::{DataChunk, pack16};
 use crate::{Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable};
 use std::collections::HashMap;
 
+pub use layout::{LayoutBuilder, LayoutOutput, SectionInfo};
 pub use parser::parse_lines;
 
 pub struct Assembler {
@@ -126,186 +128,211 @@ impl Assembler {
         self
     }
 
-    pub fn assemble(&mut self, sa: Address, items: &Vec<Item>) -> Result<DataChunk, LdastaError> {
-        let mut label_address_changed = false;
+    pub(crate) fn values(&self) -> &SymbolTable {
+        &self.values
+    }
+
+    pub(crate) fn values_mut(&mut self) -> &mut SymbolTable {
+        &mut self.values
+    }
+
+    pub(crate) fn assemble_items_pass(
+        &mut self,
+        sa: Address,
+        items: &[Item],
+        pass: usize,
+    ) -> Result<Vec<u8>, LdastaError> {
+        let (res, _) = self.assemble_items_pass_with_effective_sa(sa, items, pass)?;
+        Ok(res)
+    }
+
+    pub(crate) fn assemble_items_pass_with_effective_sa(
+        &mut self,
+        sa: Address,
+        items: &[Item],
+        pass: usize,
+    ) -> Result<(Vec<u8>, Address), LdastaError> {
+        self.result = Vec::with_capacity(items.len() * 3);
+        self.pc = sa;
         let mut effective_sa = sa;
-        for pass in 0..=2 {
-            self.result = Vec::<u8>::with_capacity(items.len() * 3);
-            self.pc = sa;
-            effective_sa = sa;
-            if self.verbose {
-                println!("\npass = {pass}");
-            }
-            label_address_changed = false;
-            for item in items.iter() {
-                self.values.set_label("*", self.pc);
-                match item {
-                    Item::Comment => (),
-                    Item::Label { v } => {
-                        let v = v.to_string();
-                        if self.verbose {
-                            println!("{pc:04x}: {v}", pc = self.pc);
-                        }
-                        label_address_changed = label_address_changed
-                            || ((pass > 0) && self.values.labels.get(&v) != Some(&self.pc));
-                        self.values.set_label(&v, self.pc);
+        if self.verbose {
+            println!("\npass = {pass}");
+        }
+        for item in items.iter() {
+            self.values.set_label("*", self.pc);
+            match item {
+                Item::Comment => (),
+                Item::Label { v } => {
+                    let v = v.to_string();
+                    if self.verbose {
+                        println!("{pc:04x}: {v}", pc = self.pc);
                     }
-                    Item::Dsw { v } => {
-                        if self.verbose {
-                            println!("{:04x}: .dsw, {} words:", self.pc, &v.len());
-                        }
-                        for e in v.iter() {
-                            self.values.set_label("*", self.pc);
-                            let w = e.evaluate_with(&self.values)?;
-                            if self.verbose {
-                                println!("    0x{:04x}", w);
-                            }
-                            self.result.extend(pack16(w));
-                            self.pc += 2;
-                        }
+                    self.values.set_label(&v, self.pc);
+                }
+                Item::Dsw { v } => {
+                    if self.verbose {
+                        println!("{:04x}: .dsw, {} words:", self.pc, &v.len());
                     }
-                    Item::Byte { values } => {
+                    for e in v.iter() {
+                        self.values.set_label("*", self.pc);
+                        let w = e.evaluate_with(&self.values)?;
                         if self.verbose {
-                            println!("{:04x}: .byt, {} bytes:", self.pc, values.len());
+                            println!("    0x{:04x}", w);
                         }
-                        for e in values.iter() {
-                            self.values.set_label("*", self.pc);
-                            let val = e.evaluate_with(&self.values)?;
-                            if val > 0xff {
+                        self.result.extend(pack16(w));
+                        self.pc += 2;
+                    }
+                }
+                Item::Byte { values } => {
+                    if self.verbose {
+                        println!("{:04x}: .byt, {} bytes:", self.pc, values.len());
+                    }
+                    for e in values.iter() {
+                        self.values.set_label("*", self.pc);
+                        let val = e.evaluate_with(&self.values)?;
+                        if val > 0xff {
+                            return Err(LdastaError::ByteOutOfRange {
+                                pc: self.pc,
+                                value: val,
+                            });
+                        }
+                        if self.verbose {
+                            println!("    0x{:02x}", val);
+                        }
+                        self.emit(val as u8);
+                    }
+                }
+                Item::Res { count, fill } => {
+                    let count_val = count.evaluate_with(&self.values)?;
+                    let fill_val = match fill {
+                        Some(f) => {
+                            let v = f.evaluate_with(&self.values)?;
+                            if v > 0xff {
                                 return Err(LdastaError::ByteOutOfRange {
                                     pc: self.pc,
-                                    value: val,
+                                    value: v,
                                 });
                             }
-                            if self.verbose {
-                                println!("    0x{:02x}", val);
-                            }
-                            self.emit(val as u8);
+                            v as u8
+                        }
+                        None => 0u8,
+                    };
+                    if self.verbose {
+                        println!(
+                            "{:04x}: .res count={}, fill=0x{:02x}",
+                            self.pc, count_val, fill_val
+                        );
+                    }
+                    for _ in 0..count_val {
+                        self.emit(fill_val);
+                    }
+                }
+                Item::Org { addr } => {
+                    let target = addr.evaluate_with(&self.values)?;
+                    if self.verbose {
+                        println!("{:04x}: .org target=0x{:04x}", self.pc, target);
+                    }
+                    if self.result.is_empty() && self.pc == sa {
+                        effective_sa = target;
+                        self.pc = target;
+                        self.values.set_label("*", self.pc);
+                    } else if target < self.pc {
+                        return Err(LdastaError::OriginBackwards {
+                            pc: self.pc,
+                            target,
+                        });
+                    } else {
+                        while self.pc < target {
+                            self.emit(0);
                         }
                     }
-                    Item::Res { count, fill } => {
-                        let count_val = count.evaluate_with(&self.values)?;
-                        let fill_val = match fill {
-                            Some(f) => {
-                                let v = f.evaluate_with(&self.values)?;
-                                if v > 0xff {
-                                    return Err(LdastaError::ByteOutOfRange {
-                                        pc: self.pc,
-                                        value: v,
-                                    });
-                                }
-                                v as u8
-                            }
-                            None => 0u8,
-                        };
-                        if self.verbose {
-                            println!(
-                                "{:04x}: .res count={}, fill=0x{:02x}",
-                                self.pc, count_val, fill_val
-                            );
-                        }
-                        for _ in 0..count_val {
-                            self.emit(fill_val);
-                        }
+                }
+                Item::Align { boundary, fill } => {
+                    let boundary_val = boundary.evaluate_with(&self.values)?;
+                    if boundary_val == 0 {
+                        return Err(LdastaError::InvalidAlignment {
+                            pc: self.pc,
+                            boundary: boundary_val,
+                        });
                     }
-                    Item::Org { addr } => {
-                        let target = addr.evaluate_with(&self.values)?;
-                        if self.verbose {
-                            println!("{:04x}: .org target=0x{:04x}", self.pc, target);
-                        }
-                        if self.result.is_empty() && self.pc == sa {
-                            effective_sa = target;
-                            self.pc = target;
-                            self.values.set_label("*", self.pc);
-                        } else if target < self.pc {
-                            return Err(LdastaError::OriginBackwards {
-                                pc: self.pc,
-                                target,
-                            });
-                        } else {
-                            while self.pc < target {
-                                self.emit(0);
-                            }
-                        }
-                    }
-                    Item::Align { boundary, fill } => {
-                        let boundary_val = boundary.evaluate_with(&self.values)?;
-                        if boundary_val == 0 {
-                            return Err(LdastaError::InvalidAlignment {
-                                pc: self.pc,
-                                boundary: boundary_val,
-                            });
-                        }
-                        let fill_val = match fill {
-                            Some(f) => {
-                                let v = f.evaluate_with(&self.values)?;
-                                if v > 0xff {
-                                    return Err(LdastaError::ByteOutOfRange {
-                                        pc: self.pc,
-                                        value: v,
-                                    });
-                                }
-                                v as u8
-                            }
-                            None => 0u8,
-                        };
-                        let pad = (boundary_val - (self.pc % boundary_val)) % boundary_val;
-                        if self.verbose {
-                            println!(
-                                "{:04x}: .align boundary={}, fill=0x{:02x}, pad={}",
-                                self.pc, boundary_val, fill_val, pad
-                            );
-                        }
-                        for _ in 0..pad {
-                            self.emit(fill_val);
-                        }
-                    }
-                    Item::Assert { lhs, op, rhs, msg } => {
-                        if pass == 2 {
-                            let l_val = lhs.evaluate_with(&self.values)?;
-                            let r_val = rhs.evaluate_with(&self.values)?;
-                            if !op.eval(l_val, r_val) {
-                                let error_msg = msg.clone().unwrap_or_else(|| {
-                                    format!(
-                                        "Assertion failed: {} {} {}",
-                                        l_val,
-                                        op.as_str(),
-                                        r_val
-                                    )
-                                });
-                                return Err(LdastaError::AssertionFailed {
+                    let fill_val = match fill {
+                        Some(f) => {
+                            let v = f.evaluate_with(&self.values)?;
+                            if v > 0xff {
+                                return Err(LdastaError::ByteOutOfRange {
                                     pc: self.pc,
-                                    msg: error_msg,
+                                    value: v,
                                 });
                             }
+                            v as u8
+                        }
+                        None => 0u8,
+                    };
+                    let pad = (boundary_val - (self.pc % boundary_val)) % boundary_val;
+                    if self.verbose {
+                        println!(
+                            "{:04x}: .align boundary={}, fill=0x{:02x}, pad={}",
+                            self.pc, boundary_val, fill_val, pad
+                        );
+                    }
+                    for _ in 0..pad {
+                        self.emit(fill_val);
+                    }
+                }
+                Item::Assert { lhs, op, rhs, msg } => {
+                    if pass == 2 {
+                        let l_val = lhs.evaluate_with(&self.values)?;
+                        let r_val = rhs.evaluate_with(&self.values)?;
+                        if !op.eval(l_val, r_val) {
+                            let error_msg = msg.clone().unwrap_or_else(|| {
+                                format!(
+                                    "Assertion failed: {} {} {}",
+                                    l_val,
+                                    op.as_str(),
+                                    r_val
+                                )
+                            });
+                            return Err(LdastaError::AssertionFailed {
+                                pc: self.pc,
+                                msg: error_msg,
+                            });
                         }
                     }
-                    Item::DataTable { l } => {
-                        let v = l.to_string();
-                        let data = self.data_tables.get(&v).unwrap();
-                        if self.verbose {
-                            println!("{:04x}: including {} ({} bytes)", self.pc, &v, data.len());
-                        }
-                        self.result.extend_from_slice(&data);
-                        self.pc += data.len();
+                }
+                Item::DataTable { l } => {
+                    let v = l.to_string();
+                    let data = self.data_tables.get(&v).unwrap();
+                    if self.verbose {
+                        println!("{:04x}: including {} ({} bytes)", self.pc, &v, data.len());
                     }
-                    Item::Assignment { l, e } => {
-                        let l = l.to_string();
-                        let v = e.evaluate_with(&self.values)?;
-                        label_address_changed = label_address_changed
-                            || ((pass > 0) && self.values.labels.get(&l) != Some(&v));
-                        if self.verbose {
-                            println!("assignment: {l} ={e:?} = ${v:04x}");
-                        }
-                        self.values.set_label(&l, v);
+                    self.result.extend_from_slice(&data);
+                    self.pc += data.len();
+                }
+                Item::Assignment { l, e } => {
+                    let l = l.to_string();
+                    let v = e.evaluate_with(&self.values)?;
+                    if self.verbose {
+                        println!("assignment: {l} ={e:?} = ${v:04x}");
                     }
-                    Item::Instruction { i } => {
-                        self.assemble_instruction(&i, pass == 0)?;
-                    }
+                    self.values.set_label(&l, v);
+                }
+                Item::Instruction { i } => {
+                    self.assemble_instruction(i, pass == 0)?;
                 }
             }
         }
-        assert!(!label_address_changed);
+        Ok((std::mem::take(&mut self.result), effective_sa))
+    }
+
+    pub fn assemble(&mut self, sa: Address, items: &Vec<Item>) -> Result<DataChunk, LdastaError> {
+        let mut effective_sa = sa;
+        for pass in 0..=2 {
+            let (res, eff_sa) = self.assemble_items_pass_with_effective_sa(sa, items, pass)?;
+            if pass == 2 {
+                self.result = res;
+                effective_sa = eff_sa;
+            }
+        }
         let mut dc = DataChunk::new(&self.result, effective_sa);
         dc.symbols = self.values.clone();
         Ok(dc)

@@ -42,7 +42,9 @@ pub mod utils;
 mod tests;
 
 pub use assembler::parser::{CompareOp, Instruction, Item, Operand};
-pub use assembler::{Assembler, preprocess_and_parse};
+pub use assembler::{
+    Assembler, LayoutBuilder, LayoutOutput, SectionInfo, preprocess_and_parse,
+};
 use std::collections::HashMap;
 pub use utils::DataChunk;
 
@@ -66,6 +68,15 @@ pub enum LdastaError {
     OriginBackwards { pc: Address, target: Address },
     InvalidAlignment { pc: Address, boundary: usize },
     AssertionFailed { pc: Address, msg: String },
+    DuplicateSection { name: String },
+    IncompatibleSectionAppend { name: String },
+    UnknownSection { name: String },
+    CyclicSectionDependency { name: String },
+    MissingSectionAddress { name: String },
+    SectionLoadOverlap { first: String, second: String, addr: Address },
+    SectionRunOverlap { phase: String, first: String, second: String, addr: Address },
+    OrgNotAllowedInSection { section: String },
+    LayoutDidNotConverge { max_passes: usize },
 }
 
 impl std::fmt::Display for LdastaError {
@@ -99,6 +110,43 @@ impl std::fmt::Display for LdastaError {
                 f,
                 "Assertion failed at ${:04X}: {}",
                 pc, msg
+            ),
+            Self::DuplicateSection { name } => {
+                write!(f, "Duplicate section definition: {}", name)
+            }
+            Self::IncompatibleSectionAppend { name } => {
+                write!(
+                    f,
+                    "Cannot append assembly items to non-assembly section: {}",
+                    name
+                )
+            }
+            Self::UnknownSection { name } => write!(f, "Unknown section: {}", name),
+            Self::CyclicSectionDependency { name } => {
+                write!(f, "Cyclic dependency detected in section placement: {}", name)
+            }
+            Self::MissingSectionAddress { name } => {
+                write!(f, "Missing section address for section: {}", name)
+            }
+            Self::SectionLoadOverlap { first, second, addr } => write!(
+                f,
+                "Section load overlap between '{}' and '{}' at ${:04X}",
+                first, second, addr
+            ),
+            Self::SectionRunOverlap { phase, first, second, addr } => write!(
+                f,
+                "Section run overlap in phase '{}' between '{}' and '{}' at ${:04X}",
+                phase, first, second, addr
+            ),
+            Self::OrgNotAllowedInSection { section } => write!(
+                f,
+                ".org directive is not allowed inside layout section '{}' (use .run_fixed() or .load_fixed())",
+                section
+            ),
+            Self::LayoutDidNotConverge { max_passes } => write!(
+                f,
+                "Layout symbol/size resolution did not converge within {} passes",
+                max_passes
             ),
         }
     }

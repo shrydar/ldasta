@@ -406,12 +406,13 @@ impl LayoutBuilder {
             HashMap::new();
         let mut section_emitted: HashMap<String, Vec<u8>> = HashMap::new();
 
-        let mut converged = false;
+        let mut asm_pass = 0;
+        let mut sizing_step = 0;
 
-        for step in 0..MAX_SIZING_PASSES {
-            let asm_pass = if step == 0 { 0 } else { 1 };
-            let prev_sizes = section_sizes.clone();
-            let prev_labels = assembler.values().labels.clone();
+        loop {
+            let is_final_pass = asm_pass == 2;
+            let prev_state = (asm_pass == 1)
+                .then(|| (section_sizes.clone(), assembler.values().labels.clone()));
 
             // Step A: Resolve addresses in topological order
             for &idx in &topo_order {
@@ -431,99 +432,48 @@ impl LayoutBuilder {
                 let l_addr = load_addr.unwrap_or(run_addr);
                 let end_addr = run_addr + sz;
 
-                assembler
-                    .values_mut()
-                    .set_label(&format!("{}_run", sec.name), run_addr);
-                assembler
-                    .values_mut()
-                    .set_label(&format!("{}_load", sec.name), l_addr);
-                assembler
-                    .values_mut()
-                    .set_label(&format!("{}_size", sec.name), sz);
-                assembler
-                    .values_mut()
-                    .set_label(&format!("{}_end", sec.name), end_addr);
+                let values = assembler.values_mut();
+                values.set_label(&format!("{}_run", sec.name), run_addr);
+                values.set_label(&format!("{}_load", sec.name), l_addr);
+                values.set_label(&format!("{}_size", sec.name), sz);
+                values.set_label(&format!("{}_end", sec.name), end_addr);
             }
 
             // Step C: Assemble sections in definition order
             for sec in &self.sections {
                 let (_load_addr, run_addr) = section_resolved_addrs[&sec.name];
-                match &sec.kind {
-                    SectionKind::Bytes(b) => {
-                        section_sizes.insert(sec.name.clone(), b.len());
-                    }
-                    SectionKind::Reserve(r) => {
-                        section_sizes.insert(sec.name.clone(), *r);
-                    }
+                let (sz, emitted) = match &sec.kind {
+                    SectionKind::Bytes(b) => (b.len(), is_final_pass.then(|| b.clone())),
+                    SectionKind::Reserve(r) => (*r, is_final_pass.then(Vec::new)),
                     SectionKind::Asm(items) => {
                         let res = assembler.assemble_items_pass(run_addr, items, asm_pass)?;
-                        let sz = res.len();
-                        section_sizes.insert(sec.name.clone(), sz);
+                        (res.len(), is_final_pass.then_some(res))
                     }
+                };
+                section_sizes.insert(sec.name.clone(), sz);
+                if let Some(bytes) = emitted {
+                    section_emitted.insert(sec.name.clone(), bytes);
                 }
             }
 
-            if step > 0 && section_sizes == prev_sizes && assembler.values().labels == prev_labels {
-                converged = true;
+            if is_final_pass {
                 break;
             }
-        }
 
-        if !converged {
-            return Err(LdastaError::LayoutDidNotConverge {
-                max_passes: MAX_SIZING_PASSES,
-            });
-        }
-
-        // Final pass (asm_pass = 2) for assertions and byte emission
-        for &idx in &topo_order {
-            let sec = &self.sections[idx];
-            let (load_addr, run_addr) = resolve_section_addrs(
-                sec,
-                &section_resolved_addrs,
-                &section_sizes,
-            )?;
-            section_resolved_addrs.insert(sec.name.clone(), (load_addr, run_addr));
-        }
-
-        for sec in &self.sections {
-            let (load_addr, run_addr) = section_resolved_addrs[&sec.name];
-            let sz = section_sizes[&sec.name];
-            let l_addr = load_addr.unwrap_or(run_addr);
-            let end_addr = run_addr + sz;
-
-            assembler
-                .values_mut()
-                .set_label(&format!("{}_run", sec.name), run_addr);
-            assembler
-                .values_mut()
-                .set_label(&format!("{}_load", sec.name), l_addr);
-            assembler
-                .values_mut()
-                .set_label(&format!("{}_size", sec.name), sz);
-            assembler
-                .values_mut()
-                .set_label(&format!("{}_end", sec.name), end_addr);
-        }
-
-        for sec in &self.sections {
-            let (_load_addr, run_addr) = section_resolved_addrs[&sec.name];
-            match &sec.kind {
-                SectionKind::Bytes(b) => {
-                    section_sizes.insert(sec.name.clone(), b.len());
-                    section_emitted.insert(sec.name.clone(), b.clone());
-                }
-                SectionKind::Reserve(r) => {
-                    section_sizes.insert(sec.name.clone(), *r);
-                    section_emitted.insert(sec.name.clone(), Vec::new());
-                }
-                SectionKind::Asm(items) => {
-                    let res = assembler.assemble_items_pass(run_addr, items, 2)?;
-                    let sz = res.len();
-                    section_sizes.insert(sec.name.clone(), sz);
-                    section_emitted.insert(sec.name.clone(), res);
+            if let Some((prev_sizes, prev_labels)) = prev_state {
+                if section_sizes == prev_sizes && assembler.values().labels == prev_labels {
+                    asm_pass = 2;
+                    continue;
                 }
             }
+
+            sizing_step += 1;
+            if sizing_step >= MAX_SIZING_PASSES {
+                return Err(LdastaError::LayoutDidNotConverge {
+                    max_passes: MAX_SIZING_PASSES,
+                });
+            }
+            asm_pass = 1;
         }
 
         // 3. Overlap Validation
@@ -1134,5 +1084,18 @@ mod tests {
         // sta.w $0000,x -> 0x9d 0x00 0x00
         // rts -> 0x60
         assert_eq!(chunk.data, vec![0xa5, 0x02, 0x9d, 0x00, 0x00, 0x60]);
+    }
+
+    #[test]
+    fn test_layout_did_not_converge() {
+        let st = SymbolTable::new();
+        let items = preprocess_and_parse(".res 1 - main_size", &st);
+        let err = LayoutBuilder::new()
+            .section_asm("main", items)
+            .run_fixed(0x1000)
+            .build()
+            .unwrap_err();
+
+        assert_eq!(err, LdastaError::LayoutDidNotConverge { max_passes: 16 });
     }
 }

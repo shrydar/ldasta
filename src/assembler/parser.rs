@@ -819,21 +819,24 @@ fn parse_non_comment_item(input: &str) -> IResult<&str, Item> {
 }
 
 pub fn parse_line(input: &str) -> IResult<&str, Vec<Item>> {
-    alt((
-        map(
-            tuple((
-                parse_non_comment_item,
-                parse_non_comment_item,
-                opt(parse_comment),
-            )),
-            |(a, b, _)| vec![a, b],
-        ),
-        map(
-            tuple((parse_non_comment_item, opt(parse_comment))),
-            |(a, _)| vec![a],
-        ),
-        map(opt(parse_comment), |_| vec![]),
-    ))(input)
+    terminated(
+        alt((
+            map(
+                tuple((
+                    parse_non_comment_item,
+                    parse_non_comment_item,
+                    opt(parse_comment),
+                )),
+                |(a, b, _)| vec![a, b],
+            ),
+            map(
+                tuple((parse_non_comment_item, opt(parse_comment))),
+                |(a, _)| vec![a],
+            ),
+            map(opt(parse_comment), |_| vec![]),
+        )),
+        space0,
+    )(input)
 }
 
 pub fn parse_lines<'a, I>(src: I) -> Vec<Item>
@@ -1683,6 +1686,76 @@ mod tests {
                     rhs: i(2),
                     msg: None,
                 }
+            );
+        }
+    }
+
+    #[test]
+    fn test_trailing_whitespace_discarded() {
+        let cases = [
+            ("   ", 0),
+            ("\t", 0),
+            (" \t  \t ", 0),
+            ("   ; comment   ", 0),
+            ("initmem:   ", 1),
+            ("  loop:\t ", 1),
+            ("initmem:   ; comment   ", 1),
+            ("foo = $1234   ", 1),
+            ("bar = %1010_0101\t ", 1),
+            ("baz = 42   ", 1),
+            ("qux = foo   ", 1),
+            ("   rts   ", 1),
+            ("   lda #$10\t  ", 1),
+            ("   lda.z $10   ", 1),
+            ("   sta $7d00,y   ", 1),
+            ("   .byt $01, $02   ", 1),
+            ("   .dsw $080d, $080e   ", 1),
+            ("   .res 16, $80   ", 1),
+            ("   .org $c000   ", 1),
+            ("   .align 256, $ea   ", 1),
+            ("   .assert * <= $1000   ", 1),
+            ("   .assert * <= $1000, \"ok\"   ", 1),
+            ("   .include_table frog   ", 1),
+            ("c:  iny   ", 2),
+            ("c:  .byt $01, $02\t  ", 2),
+            ("a: b:   ", 2),
+            ("c:  iny   ; comment\t ", 2),
+        ];
+
+        for (line, expected_len) in cases {
+            let (remainder, items) = parse_line(line).unwrap();
+            assert_eq!(
+                remainder, "",
+                "expected empty remainder for line {:?}, got {:?}",
+                line, remainder
+            );
+            assert_eq!(
+                items.len(),
+                expected_len,
+                "unexpected item count for line {:?}",
+                line
+            );
+        }
+
+        // Non-whitespace excess characters should still remain unconsumed.
+        let excess_cases = [
+            ("   junk", "junk", 0),
+            ("initmem:   junk", "junk", 1),
+            ("foo = $1234   junk", "junk", 1),
+            ("lda #$10   junk", "junk", 1),
+        ];
+        for (line, expected_rem, expected_len) in excess_cases {
+            let (remainder, items) = parse_line(line).unwrap();
+            assert_eq!(
+                remainder, expected_rem,
+                "unexpected remainder for line {:?}",
+                line
+            );
+            assert_eq!(
+                items.len(),
+                expected_len,
+                "unexpected item count for line {:?}",
+                line
             );
         }
     }

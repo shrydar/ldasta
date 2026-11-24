@@ -41,6 +41,18 @@ impl Assembler {
         self.result.push(v);
         self.pc += 1;
     }
+    fn eval_expr(
+        &self,
+        e: &parser::Expression,
+        pass: usize,
+    ) -> Result<Option<Address>, LdastaError> {
+        match e.evaluate_with(&self.values) {
+            Ok(v) => Ok(Some(v)),
+            Err(LdastaError::LabelNotFound(_)) if pass < 2 => Ok(None),
+            Err(LdastaError::DivisionByZero) if pass < 2 => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
     fn assemble_instruction(
         &mut self,
         i: &Instruction,
@@ -52,7 +64,6 @@ impl Assembler {
             width,
         } = i;
         let spc = self.pc;
-        let first_pass = pass == 0;
         let final_pass = pass == 2;
 
         if *operand == Operand::Implicit {
@@ -101,7 +112,7 @@ impl Assembler {
                 return Err(LdastaError::InvalidAddressingMode);
             }
 
-            let v = e.evaluate_with(&self.values)?;
+            let val = self.eval_expr(e, pass)?;
             let is_abs = matches!(operand, Operand::Absolute { .. });
             let rlop = if is_abs {
                 self.opcode_table.get(&(*operation, AddressingMode::REL))
@@ -114,12 +125,18 @@ impl Assembler {
             match width {
                 WidthHint::ZeroPage => {
                     if let Some(&opcode) = zpop {
-                        if final_pass && v > 0xff {
-                            return Err(LdastaError::ByteOutOfRange {
-                                pc: spc,
-                                value: v,
-                            });
-                        }
+                        let v = match val {
+                            Some(v) => {
+                                if final_pass && v > 0xff {
+                                    return Err(LdastaError::ByteOutOfRange {
+                                        pc: spc,
+                                        value: v,
+                                    });
+                                }
+                                v
+                            }
+                            None => 0,
+                        };
                         self.emit(opcode);
                         self.emit((v & 0xff) as u8);
                     } else {
@@ -128,6 +145,7 @@ impl Assembler {
                 }
                 WidthHint::Word => {
                     if let Some(&opcode) = absop {
+                        let v = val.unwrap_or(0);
                         self.emit(opcode);
                         self.emit((v & 0xff) as u8);
                         self.emit(((v >> 8) & 0xff) as u8);
@@ -138,22 +156,41 @@ impl Assembler {
                 WidthHint::Auto => {
                     if let Some(&opcode) = rlop {
                         self.emit(opcode);
-                        let delta = v as i32 - self.pc as i32 - 1;
-                        if (!first_pass) && (delta < -128 || delta > 127) {
-                            return Err(LdastaError::BranchOutOfRange {
-                                pc: self.pc,
-                                delta,
-                            });
+                        if let Some(v) = val {
+                            let delta = v as i32 - self.pc as i32 - 1;
+                            if final_pass && (delta < -128 || delta > 127) {
+                                return Err(LdastaError::BranchOutOfRange {
+                                    pc: self.pc,
+                                    delta,
+                                });
+                            }
+                            self.emit((delta & 0xff) as u8);
+                        } else {
+                            self.emit(0);
                         }
-                        self.emit((delta & 0xff) as u8);
-                    } else if v < 256 && zpop.is_some() {
-                        let opcode = *zpop.unwrap();
-                        self.emit(opcode);
-                        self.emit(v as u8);
+                    } else if let Some(v) = val {
+                        if v < 256 && zpop.is_some() {
+                            let opcode = *zpop.unwrap();
+                            self.emit(opcode);
+                            self.emit(v as u8);
+                        } else if let Some(&opcode) = absop {
+                            self.emit(opcode);
+                            self.emit((v & 0xff) as u8);
+                            self.emit(((v >> 8) & 0xff) as u8);
+                        } else if !final_pass && zpop.is_some() {
+                            let opcode = *zpop.unwrap();
+                            self.emit(opcode);
+                            self.emit((v & 0xff) as u8);
+                        } else {
+                            return Err(LdastaError::InvalidAddressingMode);
+                        }
                     } else if let Some(&opcode) = absop {
                         self.emit(opcode);
-                        self.emit((v & 0xff) as u8);
-                        self.emit(((v >> 8) & 0xff) as u8);
+                        self.emit(0);
+                        self.emit(0);
+                    } else if let Some(&opcode) = zpop {
+                        self.emit(opcode);
+                        self.emit(0);
                     } else {
                         return Err(LdastaError::InvalidAddressingMode);
                     }
@@ -234,7 +271,7 @@ impl Assembler {
                     }
                     for e in v.iter() {
                         self.values.set_label("*", self.pc);
-                        let w = e.evaluate_with(&self.values)?;
+                        let w = self.eval_expr(e, pass)?.unwrap_or(0);
                         if self.verbose {
                             println!("    0x{:04x}", w);
                         }
@@ -248,8 +285,8 @@ impl Assembler {
                     }
                     for e in values.iter() {
                         self.values.set_label("*", self.pc);
-                        let val = e.evaluate_with(&self.values)?;
-                        if val > 0xff {
+                        let val = self.eval_expr(e, pass)?.unwrap_or(0);
+                        if pass == 2 && val > 0xff {
                             return Err(LdastaError::ByteOutOfRange {
                                 pc: self.pc,
                                 value: val,
@@ -262,11 +299,11 @@ impl Assembler {
                     }
                 }
                 Item::Res { count, fill } => {
-                    let count_val = count.evaluate_with(&self.values)?;
+                    let count_val = self.eval_expr(count, pass)?.unwrap_or(0);
                     let fill_val = match fill {
                         Some(f) => {
-                            let v = f.evaluate_with(&self.values)?;
-                            if v > 0xff {
+                            let v = self.eval_expr(f, pass)?.unwrap_or(0);
+                            if pass == 2 && v > 0xff {
                                 return Err(LdastaError::ByteOutOfRange {
                                     pc: self.pc,
                                     value: v,
@@ -287,55 +324,62 @@ impl Assembler {
                     }
                 }
                 Item::Org { addr } => {
-                    let target = addr.evaluate_with(&self.values)?;
-                    if self.verbose {
-                        println!("{:04x}: .org target=0x{:04x}", self.pc, target);
-                    }
-                    if self.result.is_empty() && self.pc == sa {
-                        effective_sa = target;
-                        self.pc = target;
-                        self.values.set_label("*", self.pc);
-                    } else if target < self.pc {
-                        return Err(LdastaError::OriginBackwards {
-                            pc: self.pc,
-                            target,
-                        });
-                    } else {
-                        while self.pc < target {
-                            self.emit(0);
+                    if let Some(target) = self.eval_expr(addr, pass)? {
+                        if self.verbose {
+                            println!("{:04x}: .org target=0x{:04x}", self.pc, target);
+                        }
+                        if self.result.is_empty() && self.pc == sa {
+                            effective_sa = target;
+                            self.pc = target;
+                            self.values.set_label("*", self.pc);
+                        } else if target < self.pc {
+                            if pass == 2 {
+                                return Err(LdastaError::OriginBackwards {
+                                    pc: self.pc,
+                                    target,
+                                });
+                            }
+                        } else {
+                            while self.pc < target {
+                                self.emit(0);
+                            }
                         }
                     }
                 }
                 Item::Align { boundary, fill } => {
-                    let boundary_val = boundary.evaluate_with(&self.values)?;
-                    if boundary_val == 0 {
-                        return Err(LdastaError::InvalidAlignment {
-                            pc: self.pc,
-                            boundary: boundary_val,
-                        });
-                    }
-                    let fill_val = match fill {
-                        Some(f) => {
-                            let v = f.evaluate_with(&self.values)?;
-                            if v > 0xff {
-                                return Err(LdastaError::ByteOutOfRange {
+                    if let Some(boundary_val) = self.eval_expr(boundary, pass)? {
+                        if boundary_val == 0 {
+                            if pass == 2 {
+                                return Err(LdastaError::InvalidAlignment {
                                     pc: self.pc,
-                                    value: v,
+                                    boundary: boundary_val,
                                 });
                             }
-                            v as u8
+                        } else {
+                            let fill_val = match fill {
+                                Some(f) => {
+                                    let v = self.eval_expr(f, pass)?.unwrap_or(0);
+                                    if pass == 2 && v > 0xff {
+                                        return Err(LdastaError::ByteOutOfRange {
+                                            pc: self.pc,
+                                            value: v,
+                                        });
+                                    }
+                                    v as u8
+                                }
+                                None => 0u8,
+                            };
+                            let pad = (boundary_val - (self.pc % boundary_val)) % boundary_val;
+                            if self.verbose {
+                                println!(
+                                    "{:04x}: .align boundary={}, fill=0x{:02x}, pad={}",
+                                    self.pc, boundary_val, fill_val, pad
+                                );
+                            }
+                            for _ in 0..pad {
+                                self.emit(fill_val);
+                            }
                         }
-                        None => 0u8,
-                    };
-                    let pad = (boundary_val - (self.pc % boundary_val)) % boundary_val;
-                    if self.verbose {
-                        println!(
-                            "{:04x}: .align boundary={}, fill=0x{:02x}, pad={}",
-                            self.pc, boundary_val, fill_val, pad
-                        );
-                    }
-                    for _ in 0..pad {
-                        self.emit(fill_val);
                     }
                 }
                 Item::Assert { lhs, op, rhs, msg } => {
@@ -369,11 +413,12 @@ impl Assembler {
                 }
                 Item::Assignment { l, e } => {
                     let l = l.to_string();
-                    let v = e.evaluate_with(&self.values)?;
-                    if self.verbose {
-                        println!("assignment: {l} ={e:?} = ${v:04x}");
+                    if let Some(v) = self.eval_expr(e, pass)? {
+                        if self.verbose {
+                            println!("assignment: {l} ={e:?} = ${v:04x}");
+                        }
+                        self.values.set_label(&l, v);
                     }
-                    self.values.set_label(&l, v);
                 }
                 Item::Instruction { i } => {
                     self.assemble_instruction(i, pass)?;
@@ -384,14 +429,33 @@ impl Assembler {
     }
 
     pub fn assemble(&mut self, sa: Address, items: &Vec<Item>) -> Result<DataChunk, LdastaError> {
-        let mut effective_sa = sa;
-        for pass in 0..=2 {
-            let (res, eff_sa) = self.assemble_items_pass_with_effective_sa(sa, items, pass)?;
-            if pass == 2 {
-                self.result = res;
-                effective_sa = eff_sa;
+        const MAX_SIZING_PASSES: usize = 16;
+
+        let (first_res, first_sa) = self.assemble_items_pass_with_effective_sa(sa, items, 0)?;
+        let mut prev_len = first_res.len();
+        let mut prev_sa = first_sa;
+        let mut prev_labels = self.values.labels.clone();
+
+        let mut converged = false;
+        for _ in 0..MAX_SIZING_PASSES {
+            let (res, eff_sa) = self.assemble_items_pass_with_effective_sa(sa, items, 1)?;
+            if res.len() == prev_len && eff_sa == prev_sa && self.values.labels == prev_labels {
+                converged = true;
+                break;
             }
+            prev_len = res.len();
+            prev_sa = eff_sa;
+            prev_labels = self.values.labels.clone();
         }
+
+        if !converged {
+            return Err(LdastaError::LayoutDidNotConverge {
+                max_passes: MAX_SIZING_PASSES,
+            });
+        }
+
+        let (res, effective_sa) = self.assemble_items_pass_with_effective_sa(sa, items, 2)?;
+        self.result = res;
         let mut dc = DataChunk::new(&self.result, effective_sa);
         dc.symbols = self.values.clone();
         Ok(dc)

@@ -83,10 +83,10 @@ impl Expression {
     pub fn evaluate_with(&self, store: &SymbolTable) -> Result<Address, LdastaError> {
         match self {
             Self::Literal { v } => Ok(*v),
-            Self::Identifier { n } => match store.get(n) {
-                Some(v) => Ok(*v),
-                None => Ok(0),
-            },
+            Self::Identifier { n } => store
+                .get(n)
+                .copied()
+                .ok_or_else(|| LdastaError::LabelNotFound(n.clone())),
             Self::Sum { lhs, rhs } => {
                 Ok((lhs.evaluate_with(store)? + rhs.evaluate_with(store)?) & 0xffff)
             }
@@ -100,18 +100,20 @@ impl Expression {
                 Ok((lhs.evaluate_with(store)?.wrapping_mul(rhs.evaluate_with(store)?)) & 0xffff)
             }
             Self::Quotient { lhs, rhs } => {
+                let l = lhs.evaluate_with(store)?;
                 let r = rhs.evaluate_with(store)?;
                 if r == 0 {
                     return Err(LdastaError::DivisionByZero);
                 }
-                Ok((lhs.evaluate_with(store)? / r) & 0xffff)
+                Ok((l / r) & 0xffff)
             }
             Self::Remainder { lhs, rhs } => {
+                let l = lhs.evaluate_with(store)?;
                 let r = rhs.evaluate_with(store)?;
                 if r == 0 {
                     return Err(LdastaError::DivisionByZero);
                 }
-                Ok((lhs.evaluate_with(store)? % r) & 0xffff)
+                Ok((l % r) & 0xffff)
             }
             Self::ShiftLeft { lhs, rhs } => {
                 let l = lhs.evaluate_with(store)?;
@@ -1526,6 +1528,41 @@ mod tests {
 
         let (_, e3) = parse_expr("10 / (5 - 5)").unwrap();
         assert_eq!(e3.evaluate_with(&st), Err(LdastaError::DivisionByZero));
+    }
+
+    #[test]
+    fn test_undefined_symbol_evaluation() {
+        let st = SymbolTable::new();
+
+        let (_, e1) = parse_expr("missing").unwrap();
+        assert_eq!(
+            e1.evaluate_with(&st),
+            Err(LdastaError::LabelNotFound("missing".to_string()))
+        );
+
+        let (_, e2) = parse_expr("100 / missing").unwrap();
+        assert_eq!(
+            e2.evaluate_with(&st),
+            Err(LdastaError::LabelNotFound("missing".to_string()))
+        );
+
+        let (_, e3) = parse_expr("100 % missing").unwrap();
+        assert_eq!(
+            e3.evaluate_with(&st),
+            Err(LdastaError::LabelNotFound("missing".to_string()))
+        );
+
+        let (_, e4) = parse_expr("<missing + 1").unwrap();
+        assert_eq!(
+            e4.evaluate_with(&st),
+            Err(LdastaError::LabelNotFound("missing".to_string()))
+        );
+
+        let (_, e5) = parse_expr(">missing").unwrap();
+        assert_eq!(
+            e5.evaluate_with(&st),
+            Err(LdastaError::LabelNotFound("missing".to_string()))
+        );
     }
 
     #[test]

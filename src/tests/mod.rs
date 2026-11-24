@@ -538,6 +538,158 @@ fn test_width_hints_invalid_combinations() {
     );
 }
 
+#[test]
+fn test_undefined_symbol_errors() {
+    let st = SymbolTable::new();
+
+    let cases = [
+        ("lda missing\n rts", "missing"),
+        ("lda #missing\n rts", "missing"),
+        ("bne missing\n rts", "missing"),
+        ("lda.z missing\n rts", "missing"),
+        ("lda.w missing\n rts", "missing"),
+        ("lda (missing),y\n rts", "missing"),
+        ("jmp (missing)", "missing"),
+        (".byt missing", "missing"),
+        (".dsw missing", "missing"),
+        (".res missing", "missing"),
+        (".res 4, missing", "missing"),
+        (".org missing\n rts", "missing"),
+        (".align missing\n rts", "missing"),
+        (".align 4, missing\n rts", "missing"),
+        (".assert missing == 0\n rts", "missing"),
+        ("foo = missing + 1\n rts", "missing"),
+        ("a = b + 1\n b = a + 1\n rts", "b"),
+    ];
+
+    for (src, expected_sym) in cases {
+        let ai = preprocess_and_parse(src, &st);
+        let res = Assembler::new().assemble(0x0800, &ai);
+        assert_eq!(
+            res,
+            Err(crate::LdastaError::LabelNotFound(expected_sym.to_string())),
+            "expected LabelNotFound({:?}) for:\n{}",
+            expected_sym,
+            src
+        );
+    }
+}
+
+#[test]
+fn test_forward_references_avoid_zero_placeholder_traps() {
+    let st = SymbolTable::new();
+
+    // Division by a forward-defined constant must not fail with DivisionByZero on pass 0
+    let div_src = concat!("lda #(100 / divisor)\n", "rts\n", "divisor = 5\n");
+    let div_res = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(div_src, &st))
+        .unwrap();
+    assert_eq!(div_res.data, vec![0xa9, 20, 0x60]);
+
+    // .align with forward-defined boundary and fill must not fail with InvalidAlignment on pass 0
+    let align_src = concat!(
+        "lda #1\n",
+        ".align page_align, fill_byte\n",
+        "rts\n",
+        "page_align = 4\n",
+        "fill_byte = $ea\n"
+    );
+    let align_res = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(align_src, &st))
+        .unwrap();
+    assert_eq!(align_res.data, vec![0xa9, 0x01, 0xea, 0xea, 0x60]);
+
+    // .org with forward-defined target (mid-program and at start) must not fail with OriginBackwards on pass 0
+    let org_mid_src = concat!(
+        "lda #1\n",
+        ".org table_addr\n",
+        "table:\n",
+        ".byt $42\n",
+        "table_addr = $0805\n"
+    );
+    let org_mid_res = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(org_mid_src, &st))
+        .unwrap();
+    assert_eq!(org_mid_res.addr, 0x0800);
+    assert_eq!(org_mid_res.data, vec![0xa9, 0x01, 0x00, 0x00, 0x00, 0x42]);
+    assert_eq!(org_mid_res.symbols.get("table"), Some(&0x0805));
+
+    let org_start_src = concat!(
+        ".org start_addr\n",
+        "entry:\n",
+        "lda #$10\n",
+        "rts\n",
+        "start_addr = $c000\n"
+    );
+    let org_start_res = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(org_start_src, &st))
+        .unwrap();
+    assert_eq!(org_start_res.addr, 0xc000);
+    assert_eq!(org_start_res.data, vec![0xa9, 0x10, 0x60]);
+    assert_eq!(org_start_res.symbols.get("entry"), Some(&0xc000));
+
+    // .byt with forward difference must not fail with ByteOutOfRange on pass 0
+    let byt_src = concat!("start:\n", ".byt end - start\n", "lda #$42\n", "end:\n");
+    let byt_res = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(byt_src, &st))
+        .unwrap();
+    assert_eq!(byt_res.data, vec![0x03, 0xa9, 0x42]);
+
+    // .res with forward end address must not emit ~64KB on pass 0
+    let res_src = concat!(
+        "lda #1\n",
+        ".res end_addr - *, $ea\n",
+        "rts\n",
+        "end_addr = $0806\n"
+    );
+    let res_out = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(res_src, &st))
+        .unwrap();
+    assert_eq!(res_out.data, vec![0xa9, 0x01, 0xea, 0xea, 0xea, 0xea, 0x60]);
+
+    // Multi-hop chained forward assignments and ZP shrink convergence
+    let chain_src = concat!(
+        "jmp after\n",
+        "lda a\n",
+        "after:\n",
+        "rts\n",
+        "a = b + 1\n",
+        "b = c + 1\n",
+        "c = $10\n"
+    );
+    let chain_res = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(chain_src, &st))
+        .unwrap();
+    // jmp $0805 (4c 05 08), lda $12 (a5 12), rts (60)
+    assert_eq!(chain_res.data, vec![0x4c, 0x05, 0x08, 0xa5, 0x12, 0x60]);
+    assert_eq!(chain_res.symbols.get("after"), Some(&0x0805));
+
+    // Forward ZP shrink bringing a relative branch into range (delta 128 -> 127)
+    let branch_ok_src = concat!(
+        "beq target\n",
+        "lda fwd_zp\n",
+        ".res 125\n",
+        "target:\n",
+        "rts\n",
+        "fwd_zp = $10\n"
+    );
+    let branch_ok_res = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(branch_ok_src, &st))
+        .unwrap();
+    assert_eq!(&branch_ok_res.data[0..4], &[0xf0, 127, 0xa5, 0x10]);
+
+    // Truly out-of-range relative branch still errors with BranchOutOfRange
+    let branch_err_src = concat!("beq target\n", ".res 128\n", "target:\n", "rts\n");
+    let branch_err = Assembler::new().assemble(0x0800, &preprocess_and_parse(branch_err_src, &st));
+    assert_eq!(
+        branch_err,
+        Err(crate::LdastaError::BranchOutOfRange {
+            pc: 0x0801,
+            delta: 128,
+        })
+    );
+}
+
 fn hexchars(src: &[u8]) -> String {
     src.iter()
         .map(|b| format!("{:02X} ", b))

@@ -1098,4 +1098,44 @@ mod tests {
 
         assert_eq!(err, LdastaError::LayoutDidNotConverge { max_passes: 16 });
     }
+
+    #[test]
+    fn test_layout_undefined_symbol_error() {
+        let st = SymbolTable::new();
+        let items = preprocess_and_parse("lda nonexistent_label\n rts", &st);
+        let err = LayoutBuilder::new()
+            .section_asm("main", items)
+            .run_fixed(0x1000)
+            .build()
+            .unwrap_err();
+
+        assert_eq!(
+            err,
+            LdastaError::LabelNotFound("nonexistent_label".to_string())
+        );
+    }
+
+    #[test]
+    fn test_layout_chained_cross_section_forward_assignments() {
+        let st = SymbolTable::new();
+        let s1 = preprocess_and_parse("lda #a\n rts", &st);
+        let s2 = preprocess_and_parse("a = b + 1\n .byt a", &st);
+        let s3 = preprocess_and_parse("b = c + 1\n c = $40\n .byt b", &st);
+
+        let layout = LayoutBuilder::new()
+            .section_asm("s1", s1)
+            .load_fixed(0x1000)
+            .section_asm("s2", s2)
+            .load_after("s1")
+            .section_asm("s3", s3)
+            .load_after("s2")
+            .build()
+            .unwrap();
+
+        assert_eq!(layout.symbols.get("a"), Some(&0x42));
+        assert_eq!(layout.symbols.get("b"), Some(&0x41));
+        assert_eq!(layout.symbols.get("c"), Some(&0x40));
+        assert_eq!(layout.chunks.len(), 1);
+        assert_eq!(layout.chunks[0].data, vec![0xa9, 0x42, 0x60, 0x42, 0x41]);
+    }
 }

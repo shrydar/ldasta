@@ -81,43 +81,56 @@ pub enum Expression {
 
 impl Expression {
     pub fn evaluate_with(&self, store: &SymbolTable) -> Result<Address, LdastaError> {
-        match self {
-            Self::Literal { v } => Ok(*v),
-            Self::Identifier { n } => store
+        self.evaluate_with_resolver(&|n| {
+            store
                 .get(n)
                 .copied()
-                .ok_or_else(|| LdastaError::LabelNotFound(n.clone())),
+                .ok_or_else(|| LdastaError::LabelNotFound(n.to_string()))
+        })
+    }
+
+    pub fn evaluate_with_resolver<F>(&self, resolve: &F) -> Result<Address, LdastaError>
+    where
+        F: Fn(&str) -> Result<Address, LdastaError>,
+    {
+        match self {
+            Self::Literal { v } => Ok(*v),
+            Self::Identifier { n } => resolve(n),
             Self::Sum { lhs, rhs } => {
-                Ok((lhs.evaluate_with(store)? + rhs.evaluate_with(store)?) & 0xffff)
+                Ok((lhs.evaluate_with_resolver(resolve)? + rhs.evaluate_with_resolver(resolve)?)
+                    & 0xffff)
             }
             Self::Diff { lhs, rhs } => {
                 Ok(lhs
-                    .evaluate_with(store)?
-                    .wrapping_sub(rhs.evaluate_with(store)?)
+                    .evaluate_with_resolver(resolve)?
+                    .wrapping_sub(rhs.evaluate_with_resolver(resolve)?)
                     & 0xffff)
             }
             Self::Product { lhs, rhs } => {
-                Ok((lhs.evaluate_with(store)?.wrapping_mul(rhs.evaluate_with(store)?)) & 0xffff)
+                Ok((lhs
+                    .evaluate_with_resolver(resolve)?
+                    .wrapping_mul(rhs.evaluate_with_resolver(resolve)?))
+                    & 0xffff)
             }
             Self::Quotient { lhs, rhs } => {
-                let l = lhs.evaluate_with(store)?;
-                let r = rhs.evaluate_with(store)?;
+                let l = lhs.evaluate_with_resolver(resolve)?;
+                let r = rhs.evaluate_with_resolver(resolve)?;
                 if r == 0 {
                     return Err(LdastaError::DivisionByZero);
                 }
                 Ok((l / r) & 0xffff)
             }
             Self::Remainder { lhs, rhs } => {
-                let l = lhs.evaluate_with(store)?;
-                let r = rhs.evaluate_with(store)?;
+                let l = lhs.evaluate_with_resolver(resolve)?;
+                let r = rhs.evaluate_with_resolver(resolve)?;
                 if r == 0 {
                     return Err(LdastaError::DivisionByZero);
                 }
                 Ok((l % r) & 0xffff)
             }
             Self::ShiftLeft { lhs, rhs } => {
-                let l = lhs.evaluate_with(store)?;
-                let r = rhs.evaluate_with(store)?;
+                let l = lhs.evaluate_with_resolver(resolve)?;
+                let r = rhs.evaluate_with_resolver(resolve)?;
                 if r >= 16 {
                     Ok(0)
                 } else {
@@ -125,8 +138,8 @@ impl Expression {
                 }
             }
             Self::ShiftRight { lhs, rhs } => {
-                let l = lhs.evaluate_with(store)?;
-                let r = rhs.evaluate_with(store)?;
+                let l = lhs.evaluate_with_resolver(resolve)?;
+                let r = rhs.evaluate_with_resolver(resolve)?;
                 if r >= 16 {
                     Ok(0)
                 } else {
@@ -134,18 +147,23 @@ impl Expression {
                 }
             }
             Self::BitAnd { lhs, rhs } => {
-                Ok((lhs.evaluate_with(store)? & rhs.evaluate_with(store)?) & 0xffff)
+                Ok((lhs.evaluate_with_resolver(resolve)? & rhs.evaluate_with_resolver(resolve)?)
+                    & 0xffff)
             }
             Self::BitXor { lhs, rhs } => {
-                Ok((lhs.evaluate_with(store)? ^ rhs.evaluate_with(store)?) & 0xffff)
+                Ok((lhs.evaluate_with_resolver(resolve)? ^ rhs.evaluate_with_resolver(resolve)?)
+                    & 0xffff)
             }
             Self::BitOr { lhs, rhs } => {
-                Ok((lhs.evaluate_with(store)? | rhs.evaluate_with(store)?) & 0xffff)
+                Ok((lhs.evaluate_with_resolver(resolve)? | rhs.evaluate_with_resolver(resolve)?)
+                    & 0xffff)
             }
-            Self::LoByte { e } => Ok(e.evaluate_with(store)? & 0xff),
-            Self::HiByte { e } => Ok((e.evaluate_with(store)? >> 8) & 0xff),
-            Self::Neg { e } => Ok((0usize.wrapping_sub(e.evaluate_with(store)?)) & 0xffff),
-            Self::BitNot { e } => Ok((!e.evaluate_with(store)?) & 0xffff),
+            Self::LoByte { e } => Ok(e.evaluate_with_resolver(resolve)? & 0xff),
+            Self::HiByte { e } => Ok((e.evaluate_with_resolver(resolve)? >> 8) & 0xff),
+            Self::Neg { e } => {
+                Ok((0usize.wrapping_sub(e.evaluate_with_resolver(resolve)?)) & 0xffff)
+            }
+            Self::BitNot { e } => Ok((!e.evaluate_with_resolver(resolve)?) & 0xffff),
         }
     }
     pub fn diff(lhs: Expression, rhs: Expression) -> Expression {
@@ -319,6 +337,8 @@ pub enum Item {
     Org { addr: Expression },
     Align { boundary: Expression, fill: Option<Expression> },
     Assert { lhs: Expression, op: CompareOp, rhs: Expression, msg: Option<String> },
+    BeginScope,
+    EndScope,
 }
 
 fn parse_decimal(input: &str) -> IResult<&str, Address> {
@@ -368,10 +388,11 @@ fn parse_identifier(input: &str) -> IResult<&str, &str> {
         space0,
         alt((
             tag("*"),
-            recognize(pair(
+            recognize(tuple((
+                many0(char('@')),
                 alt((alpha1, tag("_"))),
                 many0(alt((alphanumeric1, tag("_")))),
-            )),
+            ))),
         )),
         space0,
     )(input)
@@ -800,8 +821,18 @@ fn parse_assert(input: &str) -> IResult<&str, Item> {
     })
 }
 
+fn parse_begin_scope(input: &str) -> IResult<&str, Item> {
+    preceded(space0, value(Item::BeginScope, tag(".(")))(input)
+}
+
+fn parse_end_scope(input: &str) -> IResult<&str, Item> {
+    preceded(space0, value(Item::EndScope, tag(".)")))(input)
+}
+
 fn parse_non_comment_item(input: &str) -> IResult<&str, Item> {
     alt((
+        parse_begin_scope,
+        parse_end_scope,
         map(parse_label, |v: &str| Item::Label { v: v.to_string() }),
         map(parse_assignment, |(l, e)| Item::Assignment {
             l: l.to_string(),
@@ -1795,5 +1826,154 @@ mod tests {
                 line
             );
         }
+    }
+
+    #[test]
+    fn test_scope_and_at_identifier_parsing() {
+        // Basic scope open/close items
+        assert_eq!(parse_line(".("), Ok(("", vec![Item::BeginScope])));
+        assert_eq!(parse_line(".)"), Ok(("", vec![Item::EndScope])));
+        assert_eq!(parse_line("  .(  ; open scope "), Ok(("", vec![Item::BeginScope])));
+        assert_eq!(parse_line("\t.)\t; close scope"), Ok(("", vec![Item::EndScope])));
+        assert_eq!(
+            parse_line("entry: .("),
+            Ok((
+                "",
+                vec![
+                    Item::Label {
+                        v: "entry".to_string()
+                    },
+                    Item::BeginScope
+                ]
+            ))
+        );
+        assert_eq!(
+            parse_line(".( local:"),
+            Ok((
+                "",
+                vec![
+                    Item::BeginScope,
+                    Item::Label {
+                        v: "local".to_string()
+                    }
+                ]
+            ))
+        );
+        assert_eq!(
+            parse_line("rts .)"),
+            Ok((
+                "",
+                vec![
+                    Item::Instruction {
+                        i: Instruction::new(Operation::RTS, Operand::Implicit)
+                    },
+                    Item::EndScope
+                ]
+            ))
+        );
+
+        // Space between '.' and '(' or ')' must NOT parse as scope delimiters
+        let (rem_open, items_open) = parse_line(". (").unwrap();
+        assert_eq!(items_open, vec![]);
+        assert_eq!(rem_open, ". (");
+
+        let (rem_close, items_close) = parse_line(". )").unwrap();
+        assert_eq!(items_close, vec![]);
+        assert_eq!(rem_close, ". )");
+
+        // @-prefixed identifiers
+        assert_eq!(parse_identifier("@wop"), Ok(("", "@wop")));
+        assert_eq!(parse_identifier("@@foo"), Ok(("", "@@foo")));
+        assert_eq!(parse_identifier("@@@_bar_1"), Ok(("", "@@@_bar_1")));
+        assert!(parse_identifier("@").is_err());
+        assert!(parse_identifier("@@").is_err());
+        assert!(parse_identifier("@123").is_err());
+        assert!(parse_identifier("@*").is_err());
+
+        // @-prefixed labels, assignments, and expression references
+        assert_eq!(
+            parse_line("@outer_label:"),
+            Ok((
+                "",
+                vec![Item::Label {
+                    v: "@outer_label".to_string()
+                }]
+            ))
+        );
+        assert_eq!(
+            parse_line("@@top_label:"),
+            Ok((
+                "",
+                vec![Item::Label {
+                    v: "@@top_label".to_string()
+                }]
+            ))
+        );
+        assert_eq!(
+            parse_line("@wop = 3"),
+            Ok((
+                "",
+                vec![Item::Assignment {
+                    l: "@wop".to_string(),
+                    e: Expression::literal(3)
+                }]
+            ))
+        );
+        assert_eq!(
+            parse_line("jsr @@foo"),
+            Ok((
+                "",
+                vec![Item::Instruction {
+                    i: Instruction::new(
+                        Operation::JSR,
+                        Operand::Absolute {
+                            e: Expression::identifier("@@foo")
+                        }
+                    )
+                }]
+            ))
+        );
+        assert_eq!(
+            parse_line("lda #<@bar"),
+            Ok((
+                "",
+                vec![Item::Instruction {
+                    i: Instruction::new(
+                        Operation::LDA,
+                        Operand::Immediate {
+                            e: Expression::lo_byte(Expression::identifier("@bar"))
+                        }
+                    )
+                }]
+            ))
+        );
+        assert_eq!(
+            parse_line("lda #<bar"),
+            Ok((
+                "",
+                vec![Item::Instruction {
+                    i: Instruction::new(
+                        Operation::LDA,
+                        Operand::Immediate {
+                            e: Expression::lo_byte(Expression::identifier("bar"))
+                        }
+                    )
+                }]
+            ))
+        );
+        assert_eq!(
+            parse_line("lda (@ptr),y"),
+            Ok((
+                "",
+                vec![Item::Instruction {
+                    i: Instruction::new(
+                        Operation::LDA,
+                        Operand::IndirectIndexed {
+                            e: Expression::identifier("@ptr")
+                        }
+                    )
+                }]
+            ))
+        );
     }
 }

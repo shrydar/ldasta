@@ -402,6 +402,15 @@ impl LayoutBuilder {
             .with_values(&self.initial_symbols)
             .with_data(&self.initial_data);
 
+        // Pre-scan all assembly sections in definition order so declared symbols
+        // and deterministic scope IDs are established before pass 0.
+        assembler.reset_scopes();
+        for sec in &self.sections {
+            if let SectionKind::Asm(items) = &sec.kind {
+                assembler.prescan_items(items)?;
+            }
+        }
+
         let mut section_resolved_addrs: HashMap<String, (Option<Address>, Address)> =
             HashMap::new();
         let mut section_emitted: HashMap<String, Vec<u8>> = HashMap::new();
@@ -440,6 +449,7 @@ impl LayoutBuilder {
             }
 
             // Step C: Assemble sections in definition order
+            assembler.reset_scopes();
             for sec in &self.sections {
                 let (_load_addr, run_addr) = section_resolved_addrs[&sec.name];
                 let (sz, emitted) = match &sec.kind {
@@ -1137,5 +1147,102 @@ mod tests {
         assert_eq!(layout.symbols.get("c"), Some(&0x40));
         assert_eq!(layout.chunks.len(), 1);
         assert_eq!(layout.chunks[0].data, vec![0xa9, 0x42, 0x60, 0x42, 0x41]);
+    }
+
+    #[test]
+    fn test_layout_multi_section_scopes_no_collision() {
+        let st = SymbolTable::new();
+        let s1 = preprocess_and_parse(
+            concat!(
+                ".(\n",
+                "    lda bar\n",
+                "    jsr s2_entry\n",
+                "    rts\n",
+                "bar:\n",
+                "    .byt $11\n",
+                "    @shared_const = $55\n",
+                ".)\n",
+            ),
+            &st,
+        );
+        let s2 = preprocess_and_parse(
+            concat!(
+                ".(\n",
+                "@s2_entry:\n",
+                "    lda bar\n",
+                "    ldx #shared_const\n",
+                "    rts\n",
+                "bar:\n",
+                "    .byt $22\n",
+                ".)\n",
+            ),
+            &st,
+        );
+
+        let layout = LayoutBuilder::new()
+            .section_asm("sec1", s1)
+            .load_fixed(0x1000)
+            .section_asm("sec2", s2)
+            .load_after("sec1")
+            .build()
+            .unwrap();
+
+        // sec1 at $1000:
+        //   $1000: lda $1007 (s0::bar) -> ad 07 10
+        //   $1003: jsr $1008 (s2_entry) -> 20 08 10
+        //   $1006: rts -> 60
+        //   $1007: s0::bar: .byt $11 -> 11
+        // sec2 at $1008:
+        //   $1008: s2_entry: lda $100e (s1::bar) -> ad 0e 10
+        //   $100b: ldx #$55 -> a2 55
+        //   $100d: rts -> 60
+        //   $100e: s1::bar: .byt $22 -> 22
+        assert_eq!(layout.sections["sec1"].run_addr, 0x1000);
+        assert_eq!(layout.sections["sec1"].size, 8);
+        assert_eq!(layout.sections["sec2"].run_addr, 0x1008);
+        assert_eq!(layout.sections["sec2"].size, 7);
+        assert_eq!(layout.symbols.get("s2_entry"), Some(&0x1008));
+        assert_eq!(layout.symbols.get("shared_const"), Some(&0x0055));
+        assert_eq!(layout.symbols.get("s0::bar"), Some(&0x1007));
+        assert_eq!(layout.symbols.get("s1::bar"), Some(&0x100e));
+        assert_eq!(layout.chunks.len(), 1);
+        assert_eq!(
+            layout.chunks[0].data,
+            vec![
+                0xad, 0x07, 0x10,
+                0x20, 0x08, 0x10,
+                0x60,
+                0x11,
+                0xad, 0x0e, 0x10,
+                0xa2, 0x55,
+                0x60,
+                0x22,
+            ]
+        );
+
+        // Unclosed scope in sec1 must fail rather than leaking into sec2
+        let unclosed_err = LayoutBuilder::new()
+            .section_asm("sec1", preprocess_and_parse(".(\n nop", &st))
+            .load_fixed(0x1000)
+            .section_asm("sec2", preprocess_and_parse(".)", &st))
+            .load_after("sec1")
+            .build()
+            .unwrap_err();
+        assert_eq!(unclosed_err, LdastaError::UnclosedScope);
+
+        // Duplicate root label across two sections fails cleanly
+        let dup_err = LayoutBuilder::new()
+            .section_asm("sec1", preprocess_and_parse("shared:\n nop", &st))
+            .load_fixed(0x1000)
+            .section_asm("sec2", preprocess_and_parse("shared:\n rts", &st))
+            .load_after("sec1")
+            .build()
+            .unwrap_err();
+        assert_eq!(
+            dup_err,
+            LdastaError::DuplicateLabel {
+                name: "shared".to_string(),
+            }
+        );
     }
 }

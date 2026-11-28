@@ -690,6 +690,358 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
     );
 }
 
+#[test]
+fn test_nested_and_sibling_scopes_no_collision() {
+    let st = SymbolTable::new();
+    let src = concat!(
+        ".(\n",
+        "    lda bar\n",
+        "    .(\n",
+        "        lda bar\n",
+        "        rts\n",
+        "    bar:\n",
+        "        .byt $22\n",
+        "    .)\n",
+        "bar:\n",
+        "    .byt $11\n",
+        ".)\n",
+        ".(\n",
+        "    lda bar\n",
+        "    rts\n",
+        "bar:\n",
+        "    .byt $33\n",
+        ".)\n",
+    );
+
+    let items = preprocess_and_parse(src, &st);
+    let chunk = Assembler::new().assemble(0x0800, &items).unwrap();
+
+    // Layout:
+    // $0800: lda $0808 (s0::bar)       -> ad 08 08
+    // $0803: lda $0807 (s0::s1::bar)   -> ad 07 08
+    // $0806: rts                       -> 60
+    // $0807: s0::s1::bar: .byt $22     -> 22
+    // $0808: s0::bar: .byt $11         -> 11
+    // $0809: lda $080d (s2::bar)       -> ad 0d 08
+    // $080c: rts                       -> 60
+    // $080d: s2::bar: .byt $33         -> 33
+    assert_eq!(
+        chunk.data,
+        vec![
+            0xad, 0x08, 0x08,
+            0xad, 0x07, 0x08,
+            0x60,
+            0x22,
+            0x11,
+            0xad, 0x0d, 0x08,
+            0x60,
+            0x33,
+        ]
+    );
+
+    // Inner-only label is not visible in outer scope
+    let leak_src = concat!(".(\n", "inner_only:\n", "    nop\n", ".)\n", "    jmp inner_only\n");
+    let leak_err = Assembler::new().assemble(0x0800, &preprocess_and_parse(leak_src, &st));
+    assert_eq!(
+        leak_err,
+        Err(crate::LdastaError::LabelNotFound("inner_only".to_string()))
+    );
+}
+
+#[test]
+fn test_parent_scope_at_references_and_definitions() {
+    let st = SymbolTable::new();
+    let src = concat!(
+        "foo:\n",
+        "    inx\n",
+        "    jsr exported_fn\n",
+        ".(\n",
+        "foo:\n",
+        "    inx\n",
+        "    .(\n",
+        "    foo:\n",
+        "        inx\n",
+        "        jsr @@foo\n",
+        "        jsr @foo\n",
+        "        jsr foo\n",
+        "        @wop = 3\n",
+        "        @@root_const = 7\n",
+        "        @@exported_fn:\n",
+        "        rts\n",
+        "        .assert @wop == 3\n",
+        "        .assert @@root_const == 7\n",
+        "    .)\n",
+        "    lda #wop\n",
+        ".)\n",
+        "    lda #root_const\n",
+    );
+
+    let items = preprocess_and_parse(src, &st);
+    let chunk = Assembler::new().assemble(0x0800, &items).unwrap();
+
+    // $0800: foo (root): inx (e8)
+    // $0801: jsr exported_fn ($080f) (20 0f 08)
+    // $0804: s0::foo: inx (e8)
+    // $0805: s0::s1::foo: inx (e8)
+    // $0806: jsr @@foo ($0800) (20 00 08)
+    // $0809: jsr @foo ($0804) (20 04 08)
+    // $080c: jsr foo ($0805) (20 05 08)
+    // $080f: exported_fn (root): rts (60)
+    // $0810: lda #wop (3) (a9 03)
+    // $0812: lda #root_const (7) (a9 07)
+    assert_eq!(
+        chunk.data,
+        vec![
+            0xe8,
+            0x20, 0x0f, 0x08,
+            0xe8,
+            0xe8,
+            0x20, 0x00, 0x08,
+            0x20, 0x04, 0x08,
+            0x20, 0x05, 0x08,
+            0x60,
+            0xa9, 0x03,
+            0xa9, 0x07,
+        ]
+    );
+    assert_eq!(chunk.symbols.get("foo"), Some(&0x0800));
+    assert_eq!(chunk.symbols.get("exported_fn"), Some(&0x080f));
+    assert_eq!(chunk.symbols.get("root_const"), Some(&0x0007));
+
+    // wop was defined into enclosing scope (s0), not root
+    let wop_not_root_src = concat!(".(\n", "    .(\n", "        @wop = 3\n", "    .)\n", ".)\n", "lda #wop\n");
+    let wop_err = Assembler::new().assemble(0x0800, &preprocess_and_parse(wop_not_root_src, &st));
+    assert_eq!(
+        wop_err,
+        Err(crate::LdastaError::LabelNotFound("wop".to_string()))
+    );
+
+    // @sym looks up strictly at target scope (depth - 1) and does not walk further outward
+    let strict_parent_src = concat!(
+        "root_only = $42\n",
+        ".(\n",
+        "    .(\n",
+        "        lda #@root_only\n",
+        "    .)\n",
+        ".)\n",
+    );
+    let strict_err =
+        Assembler::new().assemble(0x0800, &preprocess_and_parse(strict_parent_src, &st));
+    assert_eq!(
+        strict_err,
+        Err(crate::LdastaError::LabelNotFound("@root_only".to_string()))
+    );
+
+    // Unqualified and @@ references both find root_only from depth 2
+    let ok_parent_src = concat!(
+        "root_only = $42\n",
+        ".(\n",
+        "    .(\n",
+        "        lda #root_only\n",
+        "        lda #@@root_only\n",
+        "    .)\n",
+        ".)\n",
+    );
+    let ok_parent = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(ok_parent_src, &st))
+        .unwrap();
+    assert_eq!(ok_parent.data, vec![0xa9, 0x42, 0xa9, 0x42]);
+}
+
+#[test]
+fn test_forward_referenced_inner_shadowing() {
+    let st = SymbolTable::new();
+    let src = concat!(
+        "bar = $1234\n",
+        ".(\n",
+        "    lda bar\n",
+        "    rts\n",
+        "bar:\n",
+        "    inx\n",
+        ".)\n",
+        "    lda bar\n",
+    );
+    let items = preprocess_and_parse(src, &st);
+
+    // Verify pass 0 itself does NOT leak to outer bar = $1234
+    let mut asm_p0 = Assembler::new();
+    asm_p0.reset_scopes();
+    asm_p0.prescan_items(&items).unwrap();
+    asm_p0.reset_scopes();
+    let pass0_bytes = asm_p0.assemble_items_pass(0x0800, &items, 0).unwrap();
+    // On pass 0, inner `lda bar` must emit placeholder $0000 (NOT $1234),
+    // while outer `lda bar` after `.)` binds to $1234.
+    assert_eq!(
+        pass0_bytes,
+        vec![0xad, 0x00, 0x00, 0x60, 0xe8, 0xad, 0x34, 0x12]
+    );
+
+    // Full assembly resolves inner `lda bar` to $0804 and outer `lda bar` to $1234
+    let chunk = Assembler::new().assemble(0x0800, &items).unwrap();
+    assert_eq!(
+        chunk.data,
+        vec![0xad, 0x04, 0x08, 0x60, 0xe8, 0xad, 0x34, 0x12]
+    );
+
+    // Outer ABS shadowed by forward inner ZP constant shrinks cleanly without leaking $1234
+    let zp_shadow_src = concat!(
+        "bar = $1234\n",
+        ".(\n",
+        "    lda bar\n",
+        "    rts\n",
+        "    bar = $20\n",
+        ".)\n",
+        "    lda bar\n",
+    );
+    let zp_chunk = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(zp_shadow_src, &st))
+        .unwrap();
+    assert_eq!(zp_chunk.data, vec![0xa5, 0x20, 0x60, 0xad, 0x34, 0x12]);
+
+    // Outer ZP shadowed by forward inner label at $0804 never shrinks to outer ZP
+    let abs_shadow_src = concat!(
+        "bar = $10\n",
+        ".(\n",
+        "    lda bar\n",
+        "    rts\n",
+        "bar:\n",
+        "    inx\n",
+        ".)\n",
+        "    lda bar\n",
+    );
+    let abs_chunk = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(abs_shadow_src, &st))
+        .unwrap();
+    assert_eq!(abs_chunk.data, vec![0xad, 0x04, 0x08, 0x60, 0xe8, 0xa5, 0x10]);
+}
+
+#[test]
+fn test_scope_errors_and_display() {
+    let st = SymbolTable::new();
+
+    // UnclosedScope
+    let unclosed = Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n nop", &st));
+    assert_eq!(unclosed, Err(crate::LdastaError::UnclosedScope));
+    assert_eq!(
+        crate::LdastaError::UnclosedScope.to_string(),
+        "Unclosed '.(' scope at end of input"
+    );
+
+    let nested_unclosed =
+        Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n .(\n nop\n .)", &st));
+    assert_eq!(nested_unclosed, Err(crate::LdastaError::UnclosedScope));
+
+    // UnexpectedScopeClose
+    let unexpected = Assembler::new().assemble(0x0800, &preprocess_and_parse(".)", &st));
+    assert_eq!(unexpected, Err(crate::LdastaError::UnexpectedScopeClose));
+    assert_eq!(
+        crate::LdastaError::UnexpectedScopeClose.to_string(),
+        "Unexpected '.)' with no matching '.('"
+    );
+
+    let extra_close =
+        Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n nop\n .)\n .)", &st));
+    assert_eq!(extra_close, Err(crate::LdastaError::UnexpectedScopeClose));
+
+    // ScopeUnderflow in expression, label, and assignment
+    let underflow_expr =
+        Assembler::new().assemble(0x0800, &preprocess_and_parse("lda @foo", &st));
+    assert_eq!(
+        underflow_expr,
+        Err(crate::LdastaError::ScopeUnderflow {
+            symbol: "@foo".to_string(),
+            levels: 1,
+            depth: 0,
+        })
+    );
+    assert_eq!(
+        underflow_expr.unwrap_err().to_string(),
+        "Symbol '@foo' traverses 1 parent scopes, but current scope depth is 0"
+    );
+
+    let underflow_nested = Assembler::new().assemble(
+        0x0800,
+        &preprocess_and_parse(".(\n jsr @@foo\n .)", &st),
+    );
+    assert_eq!(
+        underflow_nested,
+        Err(crate::LdastaError::ScopeUnderflow {
+            symbol: "@@foo".to_string(),
+            levels: 2,
+            depth: 1,
+        })
+    );
+
+    let underflow_label =
+        Assembler::new().assemble(0x0800, &preprocess_and_parse("@bad:\n rts", &st));
+    assert_eq!(
+        underflow_label,
+        Err(crate::LdastaError::ScopeUnderflow {
+            symbol: "@bad".to_string(),
+            levels: 1,
+            depth: 0,
+        })
+    );
+
+    let underflow_assign = Assembler::new().assemble(
+        0x0800,
+        &preprocess_and_parse(".(\n @@bad = 1\n .)", &st),
+    );
+    assert_eq!(
+        underflow_assign,
+        Err(crate::LdastaError::ScopeUnderflow {
+            symbol: "@@bad".to_string(),
+            levels: 2,
+            depth: 1,
+        })
+    );
+
+    // DuplicateLabel at root, within a scope, and via @ into parent scope
+    let dup_root =
+        Assembler::new().assemble(0x0800, &preprocess_and_parse("dup:\n nop\n dup:\n rts", &st));
+    assert_eq!(
+        dup_root,
+        Err(crate::LdastaError::DuplicateLabel {
+            name: "dup".to_string(),
+        })
+    );
+    assert_eq!(
+        dup_root.unwrap_err().to_string(),
+        "Duplicate label 'dup' in the same scope"
+    );
+
+    let dup_inner = Assembler::new().assemble(
+        0x0800,
+        &preprocess_and_parse(".(\n dup:\n nop\n dup:\n rts\n .)", &st),
+    );
+    assert_eq!(
+        dup_inner,
+        Err(crate::LdastaError::DuplicateLabel {
+            name: "dup".to_string(),
+        })
+    );
+
+    let dup_via_at = Assembler::new().assemble(
+        0x0800,
+        &preprocess_and_parse("dup:\n nop\n .(\n @dup:\n rts\n .)", &st),
+    );
+    assert_eq!(
+        dup_via_at,
+        Err(crate::LdastaError::DuplicateLabel {
+            name: "dup".to_string(),
+        })
+    );
+
+    // Constant reassignment in the same scope remains allowed
+    let reassign = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse("c = 1\n lda #c\n c = 2\n lda #c\n", &st),
+        )
+        .unwrap();
+    assert_eq!(reassign.data, vec![0xa9, 0x01, 0xa9, 0x02]);
+}
+
 fn hexchars(src: &[u8]) -> String {
     src.iter()
         .map(|b| format!("{:02X} ", b))

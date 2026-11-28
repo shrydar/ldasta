@@ -6,10 +6,42 @@ use crate::utils::{DataChunk, pack16};
 use crate::{
     Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable, WidthHint,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub use layout::{LayoutBuilder, LayoutOutput, SectionInfo};
 pub use parser::parse_lines;
+
+fn format_scoped_name(stack: &[usize], base_name: &str) -> String {
+    if stack.is_empty() {
+        base_name.to_string()
+    } else {
+        let mut s = String::new();
+        for id in stack {
+            s.push('s');
+            s.push_str(&id.to_string());
+            s.push_str("::");
+        }
+        s.push_str(base_name);
+        s
+    }
+}
+
+pub(crate) fn resolve_scope_path(
+    stack: &[usize],
+    raw_ident: &str,
+) -> Result<(String, usize), LdastaError> {
+    let k = raw_ident.bytes().take_while(|&b| b == b'@').count();
+    let base_name = &raw_ident[k..];
+    if k > stack.len() {
+        return Err(LdastaError::ScopeUnderflow {
+            symbol: raw_ident.to_string(),
+            levels: k,
+            depth: stack.len(),
+        });
+    }
+    let target_stack = &stack[..stack.len() - k];
+    Ok((format_scoped_name(target_stack, base_name), k))
+}
 
 pub struct Assembler {
     pc: Address,
@@ -18,6 +50,10 @@ pub struct Assembler {
     result: Vec<u8>,
     opcode_table: HashMap<(Operation, AddressingMode), u8>,
     verbose: bool,
+    scope_stack: Vec<usize>,
+    next_scope_id: usize,
+    declared_symbols: HashSet<String>,
+    defined_labels: HashSet<String>,
 }
 
 impl Assembler {
@@ -35,8 +71,90 @@ impl Assembler {
             result,
             opcode_table,
             verbose,
+            scope_stack: Vec::new(),
+            next_scope_id: 0,
+            declared_symbols: HashSet::new(),
+            defined_labels: HashSet::new(),
         }
     }
+
+    pub(crate) fn reset_scopes(&mut self) {
+        self.scope_stack.clear();
+        self.next_scope_id = 0;
+    }
+
+    pub(crate) fn prescan_items(&mut self, items: &[Item]) -> Result<(), LdastaError> {
+        for item in items.iter() {
+            match item {
+                Item::BeginScope => {
+                    let id = self.next_scope_id;
+                    self.next_scope_id += 1;
+                    self.scope_stack.push(id);
+                }
+                Item::EndScope => {
+                    if self.scope_stack.pop().is_none() {
+                        return Err(LdastaError::UnexpectedScopeClose);
+                    }
+                }
+                Item::Label { v } => {
+                    let (canonical, _k) = resolve_scope_path(&self.scope_stack, v)?;
+                    if !self.defined_labels.insert(canonical.clone()) {
+                        let base_name = v.trim_start_matches('@').to_string();
+                        return Err(LdastaError::DuplicateLabel { name: base_name });
+                    }
+                    self.declared_symbols.insert(canonical);
+                }
+                Item::Assignment { l, .. } => {
+                    let (canonical, _k) = resolve_scope_path(&self.scope_stack, l)?;
+                    self.declared_symbols.insert(canonical);
+                }
+                _ => {}
+            }
+        }
+        if !self.scope_stack.is_empty() {
+            return Err(LdastaError::UnclosedScope);
+        }
+        Ok(())
+    }
+
+    fn resolve_identifier(&self, raw_ident: &str) -> Result<Address, LdastaError> {
+        if raw_ident == "*" {
+            return self
+                .values
+                .get("*")
+                .copied()
+                .ok_or_else(|| LdastaError::LabelNotFound("*".to_string()));
+        }
+
+        let (target_canonical, k) = resolve_scope_path(&self.scope_stack, raw_ident)?;
+        if k >= 1 {
+            return self
+                .values
+                .get(&target_canonical)
+                .copied()
+                .ok_or_else(|| LdastaError::LabelNotFound(raw_ident.to_string()));
+        }
+
+        for depth in (0..=self.scope_stack.len()).rev() {
+            let candidate = format_scoped_name(&self.scope_stack[..depth], raw_ident);
+            if self.declared_symbols.contains(&candidate)
+                || self.values.labels.contains_key(&candidate)
+            {
+                return self
+                    .values
+                    .get(&candidate)
+                    .copied()
+                    .ok_or_else(|| LdastaError::LabelNotFound(raw_ident.to_string()));
+            }
+        }
+
+        Err(LdastaError::LabelNotFound(raw_ident.to_string()))
+    }
+
+    fn eval_expr_in_scope(&self, e: &parser::Expression) -> Result<Address, LdastaError> {
+        e.evaluate_with_resolver(&|name| self.resolve_identifier(name))
+    }
+
     fn emit(&mut self, v: u8) {
         self.result.push(v);
         self.pc += 1;
@@ -46,7 +164,7 @@ impl Assembler {
         e: &parser::Expression,
         pass: usize,
     ) -> Result<Option<Address>, LdastaError> {
-        match e.evaluate_with(&self.values) {
+        match self.eval_expr_in_scope(e) {
             Ok(v) => Ok(Some(v)),
             Err(LdastaError::LabelNotFound(_)) if pass < 2 => Ok(None),
             Err(LdastaError::DivisionByZero) if pass < 2 => Ok(None),
@@ -258,12 +376,22 @@ impl Assembler {
             self.values.set_label("*", self.pc);
             match item {
                 Item::Comment => (),
-                Item::Label { v } => {
-                    let v = v.to_string();
-                    if self.verbose {
-                        println!("{pc:04x}: {v}", pc = self.pc);
+                Item::BeginScope => {
+                    let id = self.next_scope_id;
+                    self.next_scope_id += 1;
+                    self.scope_stack.push(id);
+                }
+                Item::EndScope => {
+                    if self.scope_stack.pop().is_none() {
+                        return Err(LdastaError::UnexpectedScopeClose);
                     }
-                    self.values.set_label(&v, self.pc);
+                }
+                Item::Label { v } => {
+                    let (canonical, _k) = resolve_scope_path(&self.scope_stack, v)?;
+                    if self.verbose {
+                        println!("{pc:04x}: {canonical}", pc = self.pc);
+                    }
+                    self.values.set_label(&canonical, self.pc);
                 }
                 Item::Dsw { v } => {
                     if self.verbose {
@@ -384,8 +512,8 @@ impl Assembler {
                 }
                 Item::Assert { lhs, op, rhs, msg } => {
                     if pass == 2 {
-                        let l_val = lhs.evaluate_with(&self.values)?;
-                        let r_val = rhs.evaluate_with(&self.values)?;
+                        let l_val = self.eval_expr_in_scope(lhs)?;
+                        let r_val = self.eval_expr_in_scope(rhs)?;
                         if !op.eval(l_val, r_val) {
                             let error_msg = msg.clone().unwrap_or_else(|| {
                                 format!(
@@ -412,12 +540,12 @@ impl Assembler {
                     self.pc += data.len();
                 }
                 Item::Assignment { l, e } => {
-                    let l = l.to_string();
+                    let (canonical, _k) = resolve_scope_path(&self.scope_stack, l)?;
                     if let Some(v) = self.eval_expr(e, pass)? {
                         if self.verbose {
-                            println!("assignment: {l} ={e:?} = ${v:04x}");
+                            println!("assignment: {canonical} ={e:?} = ${v:04x}");
                         }
-                        self.values.set_label(&l, v);
+                        self.values.set_label(&canonical, v);
                     }
                 }
                 Item::Instruction { i } => {
@@ -425,12 +553,21 @@ impl Assembler {
                 }
             }
         }
+        if !self.scope_stack.is_empty() {
+            return Err(LdastaError::UnclosedScope);
+        }
         Ok((std::mem::take(&mut self.result), effective_sa))
     }
 
     pub fn assemble(&mut self, sa: Address, items: &Vec<Item>) -> Result<DataChunk, LdastaError> {
         const MAX_SIZING_PASSES: usize = 16;
 
+        self.declared_symbols.clear();
+        self.defined_labels.clear();
+        self.reset_scopes();
+        self.prescan_items(items)?;
+
+        self.reset_scopes();
         let (first_res, first_sa) = self.assemble_items_pass_with_effective_sa(sa, items, 0)?;
         let mut prev_len = first_res.len();
         let mut prev_sa = first_sa;
@@ -438,6 +575,7 @@ impl Assembler {
 
         let mut converged = false;
         for _ in 0..MAX_SIZING_PASSES {
+            self.reset_scopes();
             let (res, eff_sa) = self.assemble_items_pass_with_effective_sa(sa, items, 1)?;
             if res.len() == prev_len && eff_sa == prev_sa && self.values.labels == prev_labels {
                 converged = true;
@@ -454,6 +592,7 @@ impl Assembler {
             });
         }
 
+        self.reset_scopes();
         let (res, effective_sa) = self.assemble_items_pass_with_effective_sa(sa, items, 2)?;
         self.result = res;
         let mut dc = DataChunk::new(&self.result, effective_sa);

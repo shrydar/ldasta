@@ -77,6 +77,14 @@ pub enum LdastaError {
     SectionRunOverlap { phase: String, first: String, second: String, addr: Address },
     OrgNotAllowedInSection { section: String },
     LayoutDidNotConverge { max_passes: usize },
+    UnclosedScope,
+    UnexpectedScopeClose,
+    ScopeUnderflow {
+        symbol: String,
+        levels: usize,
+        depth: usize,
+    },
+    DuplicateLabel { name: String },
 }
 
 impl std::fmt::Display for LdastaError {
@@ -148,6 +156,20 @@ impl std::fmt::Display for LdastaError {
                 "Layout symbol/size resolution did not converge within {} passes",
                 max_passes
             ),
+            Self::UnclosedScope => write!(f, "Unclosed '.(' scope at end of input"),
+            Self::UnexpectedScopeClose => write!(f, "Unexpected '.)' with no matching '.('"),
+            Self::ScopeUnderflow {
+                symbol,
+                levels,
+                depth,
+            } => write!(
+                f,
+                "Symbol '{}' traverses {} parent scopes, but current scope depth is {}",
+                symbol, levels, depth
+            ),
+            Self::DuplicateLabel { name } => {
+                write!(f, "Duplicate label '{}' in the same scope", name)
+            }
         }
     }
 }

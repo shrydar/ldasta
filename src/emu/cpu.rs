@@ -37,7 +37,7 @@ fn gen_decode_mapping() -> Vec<usize> {
 
 fn qm(ptr: u16, x: u8) -> u16 {
     let x = x as u16;
-    (ptr & 0xff00) | ((ptr + x) & 0x00ff)
+    (ptr & 0xff00) | ((ptr.wrapping_add(x)) & 0x00ff)
 }
 
 fn m(hi: u8, lo: u8) -> u16 {

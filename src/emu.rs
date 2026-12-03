@@ -64,6 +64,7 @@ impl Emu {
         self.verbose = verbose;
     }
 
+    #[inline]
     pub fn step(&mut self) {
         let ompc = self.cpu.mcpc;
         if self.cpu.wa {
@@ -131,6 +132,16 @@ impl Emu {
     }
     pub fn set_acc(&mut self, value: u8) {
         self.cpu.a = value;
+    }
+
+    #[inline]
+    pub fn cpu(&self) -> &CPU {
+        &self.cpu
+    }
+
+    #[inline]
+    pub fn peek(&self, address: u16) -> u8 {
+        self.mem.data[address as usize]
     }
 
     pub fn poke(&mut self, address: u16, value: u8) {

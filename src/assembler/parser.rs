@@ -10,7 +10,7 @@ use nom::{
     character::complete::{
         alpha1, alphanumeric1, char, digit1, hex_digit1, not_line_ending, one_of, space0,
     },
-    combinator::{map, map_res, opt, recognize, value},
+    combinator::{eof, map, map_res, opt, peek, recognize, value},
     multi::{many0, separated_list1},
     sequence::{delimited, pair, preceded, separated_pair, terminated, tuple},
 };
@@ -682,8 +682,12 @@ fn parse_operand(input: &str) -> IResult<&str, Operand> {
             .map(|(ni, e)| (ni, Operand::IndexedIndirect { e: e }))
     }
     fn indirect(input: &str) -> IResult<&str, Operand> {
-        delimited(tag("("), parse_expr, tag(")"))(input)
-            .map(|(ni, e)| (ni, Operand::Indirect { e: e }))
+        delimited(
+            tag("("),
+            parse_expr,
+            tuple((tag(")"), peek(preceded(space0, alt((eof, tag(";"))))))),
+        )(input)
+        .map(|(ni, e)| (ni, Operand::Indirect { e: e }))
     }
     delimited(
         space0,
@@ -1974,6 +1978,117 @@ mod tests {
                     )
                 }]
             ))
+        );
+    }
+
+    #[test]
+    fn test_parenthesized_operands_and_expressions() {
+        use crate::Assembler;
+
+        let l = Expression::literal;
+        let s = Expression::sum;
+        let p = Expression::product;
+
+        // Operands starting with '(' that are expressions, not indirect addressing
+        assert_eq!(
+            parse_operand("(1 + 2) * 3"),
+            Ok((
+                "",
+                Operand::Absolute {
+                    e: p(s(l(1), l(2)), l(3))
+                }
+            ))
+        );
+        assert_eq!(
+            parse_operand("(1 + 2),x"),
+            Ok(("", Operand::AbsoluteCommaX { e: s(l(1), l(2)) }))
+        );
+        assert_eq!(
+            parse_operand("(1 + 2) + 3,x"),
+            Ok((
+                "",
+                Operand::AbsoluteCommaX {
+                    e: s(s(l(1), l(2)), l(3))
+                }
+            ))
+        );
+        assert_eq!(
+            parse_operand("(1 + 2) + 3,y"),
+            Ok((
+                "",
+                Operand::AbsoluteCommaY {
+                    e: s(s(l(1), l(2)), l(3))
+                }
+            ))
+        );
+        assert_eq!(
+            parse_operand("(1 + 2) * 3,y"),
+            Ok((
+                "",
+                Operand::AbsoluteCommaY {
+                    e: p(s(l(1), l(2)), l(3))
+                }
+            ))
+        );
+
+        // Indirect addressing with parenthesized subexpressions
+        assert_eq!(
+            parse_operand("((1 + 2) * 3)"),
+            Ok((
+                "",
+                Operand::Indirect {
+                    e: p(s(l(1), l(2)), l(3))
+                }
+            ))
+        );
+        assert_eq!(
+            parse_operand("((1 + 2) * 3),y"),
+            Ok((
+                "",
+                Operand::IndirectIndexed {
+                    e: p(s(l(1), l(2)), l(3))
+                }
+            ))
+        );
+        assert_eq!(
+            parse_operand("((1 + 2) * 3,x)"),
+            Ok((
+                "",
+                Operand::IndexedIndirect {
+                    e: p(s(l(1), l(2)), l(3))
+                }
+            ))
+        );
+        assert_eq!(
+            parse_operand("($ac00) ; indirect jmp"),
+            Ok(("; indirect jmp", Operand::Indirect { e: l(0xac00) }))
+        );
+
+        // End-to-end assembly with parenthesized expressions in operands and directives
+        let src = [
+            "base = $1000",
+            "lda #(1 + 2) * 3",          // a9 09
+            "lda (1 + 2) * 3",           // a5 09 (zp)
+            "lda ($10 + 2),x",           // b5 12 (zp,x)
+            "lda (base + $20) + 4,y",    // b9 24 10 (abs,y)
+            "jmp (base + ($10 * 2))",    // 6c 20 10 (indirect)
+            ".byt -(1 + 2) & $ff",       // fd
+            ".dsw (1 + 2) * (3 + 4)",    // 15 00
+            ".assert (1 + 2) * 3 == 9",
+        ];
+        let items = parse_lines(src);
+        let chunk = Assembler::new().assemble(0x0800, &items).unwrap();
+        assert_eq!(
+            chunk.data,
+            vec![
+                0xa9, 0x09, // lda #9
+                0xa5, 0x09, // lda $09
+                0xb5, 0x12, // lda $12,x
+                0xb9, 0x24, 0x10, // lda $1024,y
+                0x6c, 0x20, 0x10, // jmp ($1020)
+                0xfd, // .byt
+                0x15, 0x00, // .dsw
+            ]
         );
     }
 }

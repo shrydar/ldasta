@@ -265,6 +265,8 @@ All expression arithmetic is **16-bit unsigned modular** (masked with `& 0xffff`
 
 `*` and `%` are disambiguated by position: primary `*` is the current PC while binary `*` is multiplication; primary `%1010` is a binary literal while binary `%` is modulo (`lda #(%1010 % 3)` evaluates to `1`).
 
+Parenthesized subexpressions can be used in any expression, including instruction operands (`lda (1 + 2) * 3`, `lda (base + 1),x`, `jmp (vec + 2)`). A bare `( expr )` or `( expr ),y` / `( expr,x )` operand is parsed as indirect addressing (`jmp ($fffc)`, `lda ($20),y`, `lda ($20,x)`), whereas `( expr )` followed by an operator or `,x` is parsed as an absolute or indexed expression.
+
 ### Labels and Constant Assignments
 
 - **Labels** (`name:`) bind `name` to the current program counter (`pc`). Defining the same label twice in the same scope fails with `LdastaError::DuplicateLabel`.

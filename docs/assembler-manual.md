@@ -135,11 +135,12 @@ The `parse_asm!` macro (exported at the crate root as `ldasta::parse_asm`) is a 
 #### Forms
 
 ```rust
-// 1. Parse a source string expression
-parse_asm!(src)
-
-// 2. Format a source string with format! arguments, then parse it
+// 1. Format a string literal with `format!` (supports inline `{var}` captures and explicit args), then parse it
+parse_asm!(fmt)
 parse_asm!(fmt, arg1, arg2, ...)
+
+// 2. Parse a non-literal `&str` expression (e.g., a variable or `include_str!(...)`) directly
+parse_asm!(src)
 ```
 
 #### Example
@@ -159,14 +160,10 @@ let items = parse_asm!(
 let chunk = Assembler::new().assemble(0x080d, &items).unwrap();
 assert_eq!(chunk.data, vec![0xca, 0xd0, 0xfd, 0x60]);
 
-// Format dynamic values into the source string before parsing
+// Format dynamic values into a string literal (explicit or inline `{var}` args)
 let color = 0x00;
 let border_reg = 0xd020;
-let init = parse_asm!(
-    "lda #${:02x}\n sta ${:04x}\n rts",
-    color,
-    border_reg,
-);
+let init = parse_asm!("lda #${color:02x}\n sta ${:04x}\n rts", border_reg);
 
 let layout = LayoutBuilder::new()
     .section_asm("init", init)

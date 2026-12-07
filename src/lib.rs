@@ -49,17 +49,22 @@ macro_rules! asm {
 /// let formatted = parse_asm!("lda #${:02x}\n rts", val);
 /// let chunk2 = Assembler::new().assemble(0x080d, &formatted).unwrap();
 /// assert_eq!(chunk2.data, vec![0xa9, 0x23, 0x60]);
+///
+/// let val = 0x21;
+/// let formatted = parse_asm!("lda #${val:02x}\n rts");
+/// let chunk2 = Assembler::new().assemble(0x080d, &formatted).unwrap();
+/// assert_eq!(chunk2.data, vec![0xa9, 0x21, 0x60]);
 /// ```
 #[macro_export]
 macro_rules! parse_asm {
-    ($src:expr) => {
-        $crate::assembler::preprocess_and_parse($src, &$crate::SymbolTable::new())
-    };
-    ($fmt:expr, $($arg:tt)*) => {
+    ($fmt:literal $(, $($arg:tt)*)?) => {
         $crate::assembler::preprocess_and_parse(
-            &format!($fmt, $($arg)*),
+            &format!($fmt $(, $($arg)*)?),
             &$crate::SymbolTable::new(),
         )
+    };
+    ($src:expr) => {
+        $crate::assembler::preprocess_and_parse($src, &$crate::SymbolTable::new())
     };
 }
 

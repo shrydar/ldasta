@@ -93,11 +93,7 @@ fn align_up(addr: usize, align: usize) -> usize {
         addr
     } else {
         let rem = addr % align;
-        if rem == 0 {
-            addr
-        } else {
-            addr + align - rem
-        }
+        if rem == 0 { addr } else { addr + align - rem }
     }
 }
 
@@ -177,9 +173,8 @@ impl LayoutBuilder {
                     self.active_section = Some(idx);
                 }
                 _ => {
-                    self.deferred_errors.push(LdastaError::IncompatibleSectionAppend {
-                        name: name_str,
-                    });
+                    self.deferred_errors
+                        .push(LdastaError::IncompatibleSectionAppend { name: name_str });
                     self.active_section = Some(idx);
                 }
             }
@@ -250,10 +245,8 @@ impl LayoutBuilder {
 
     pub fn run_aligned(mut self, align: usize) -> Self {
         if align == 0 {
-            self.deferred_errors.push(LdastaError::InvalidAlignment {
-                pc: 0,
-                boundary: 0,
-            });
+            self.deferred_errors
+                .push(LdastaError::InvalidAlignment { pc: 0, boundary: 0 });
         } else if let Some(idx) = self.active_section {
             self.sections[idx].run_align = Some(align);
         }
@@ -324,12 +317,11 @@ impl LayoutBuilder {
 
         for (i, sec) in self.sections.iter().enumerate() {
             if let LoadPlacement::After(ref target_name) = sec.load_placement {
-                let target_idx = name_to_idx
-                    .get(target_name)
-                    .copied()
-                    .ok_or_else(|| LdastaError::UnknownSection {
+                let target_idx = name_to_idx.get(target_name).copied().ok_or_else(|| {
+                    LdastaError::UnknownSection {
                         name: target_name.clone(),
-                    })?;
+                    }
+                })?;
                 if self.sections[target_idx].no_load {
                     return Err(LdastaError::MissingSectionAddress {
                         name: target_name.clone(),
@@ -420,17 +412,14 @@ impl LayoutBuilder {
 
         loop {
             let is_final_pass = asm_pass == 2;
-            let prev_state = (asm_pass == 1)
-                .then(|| (section_sizes.clone(), assembler.values().labels.clone()));
+            let prev_state =
+                (asm_pass == 1).then(|| (section_sizes.clone(), assembler.values().labels.clone()));
 
             // Step A: Resolve addresses in topological order
             for &idx in &topo_order {
                 let sec = &self.sections[idx];
-                let (load_addr, run_addr) = resolve_section_addrs(
-                    sec,
-                    &section_resolved_addrs,
-                    &section_sizes,
-                )?;
+                let (load_addr, run_addr) =
+                    resolve_section_addrs(sec, &section_resolved_addrs, &section_sizes)?;
                 section_resolved_addrs.insert(sec.name.clone(), (load_addr, run_addr));
             }
 
@@ -497,7 +486,9 @@ impl LayoutBuilder {
         loadable_sections.sort_by_key(|s| section_resolved_addrs[&s.name].0.unwrap());
 
         if loadable_sections.len() > 1 {
-            let mut prev_end = section_resolved_addrs[&loadable_sections[0].name].0.unwrap()
+            let mut prev_end = section_resolved_addrs[&loadable_sections[0].name]
+                .0
+                .unwrap()
                 + section_sizes[&loadable_sections[0].name];
             let mut prev_name = &loadable_sections[0].name;
 
@@ -1209,13 +1200,7 @@ mod tests {
         assert_eq!(
             layout.chunks[0].data,
             vec![
-                0xad, 0x07, 0x10,
-                0x20, 0x08, 0x10,
-                0x60,
-                0x11,
-                0xad, 0x0e, 0x10,
-                0xa2, 0x55,
-                0x60,
+                0xad, 0x07, 0x10, 0x20, 0x08, 0x10, 0x60, 0x11, 0xad, 0x0e, 0x10, 0xa2, 0x55, 0x60,
                 0x22,
             ]
         );

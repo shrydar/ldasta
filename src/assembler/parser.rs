@@ -96,22 +96,17 @@ impl Expression {
         match self {
             Self::Literal { v } => Ok(*v),
             Self::Identifier { n } => resolve(n),
-            Self::Sum { lhs, rhs } => {
-                Ok((lhs.evaluate_with_resolver(resolve)? + rhs.evaluate_with_resolver(resolve)?)
-                    & 0xffff)
-            }
-            Self::Diff { lhs, rhs } => {
-                Ok(lhs
-                    .evaluate_with_resolver(resolve)?
-                    .wrapping_sub(rhs.evaluate_with_resolver(resolve)?)
-                    & 0xffff)
-            }
-            Self::Product { lhs, rhs } => {
-                Ok((lhs
-                    .evaluate_with_resolver(resolve)?
-                    .wrapping_mul(rhs.evaluate_with_resolver(resolve)?))
-                    & 0xffff)
-            }
+            Self::Sum { lhs, rhs } => Ok((lhs.evaluate_with_resolver(resolve)?
+                + rhs.evaluate_with_resolver(resolve)?)
+                & 0xffff),
+            Self::Diff { lhs, rhs } => Ok(lhs
+                .evaluate_with_resolver(resolve)?
+                .wrapping_sub(rhs.evaluate_with_resolver(resolve)?)
+                & 0xffff),
+            Self::Product { lhs, rhs } => Ok((lhs
+                .evaluate_with_resolver(resolve)?
+                .wrapping_mul(rhs.evaluate_with_resolver(resolve)?))
+                & 0xffff),
             Self::Quotient { lhs, rhs } => {
                 let l = lhs.evaluate_with_resolver(resolve)?;
                 let r = rhs.evaluate_with_resolver(resolve)?;
@@ -146,18 +141,15 @@ impl Expression {
                     Ok((l >> r) & 0xffff)
                 }
             }
-            Self::BitAnd { lhs, rhs } => {
-                Ok((lhs.evaluate_with_resolver(resolve)? & rhs.evaluate_with_resolver(resolve)?)
-                    & 0xffff)
-            }
-            Self::BitXor { lhs, rhs } => {
-                Ok((lhs.evaluate_with_resolver(resolve)? ^ rhs.evaluate_with_resolver(resolve)?)
-                    & 0xffff)
-            }
-            Self::BitOr { lhs, rhs } => {
-                Ok((lhs.evaluate_with_resolver(resolve)? | rhs.evaluate_with_resolver(resolve)?)
-                    & 0xffff)
-            }
+            Self::BitAnd { lhs, rhs } => Ok((lhs.evaluate_with_resolver(resolve)?
+                & rhs.evaluate_with_resolver(resolve)?)
+                & 0xffff),
+            Self::BitXor { lhs, rhs } => Ok((lhs.evaluate_with_resolver(resolve)?
+                ^ rhs.evaluate_with_resolver(resolve)?)
+                & 0xffff),
+            Self::BitOr { lhs, rhs } => Ok((lhs.evaluate_with_resolver(resolve)?
+                | rhs.evaluate_with_resolver(resolve)?)
+                & 0xffff),
             Self::LoByte { e } => Ok(e.evaluate_with_resolver(resolve)? & 0xff),
             Self::HiByte { e } => Ok((e.evaluate_with_resolver(resolve)? >> 8) & 0xff),
             Self::Neg { e } => {
@@ -327,16 +319,42 @@ impl Instruction {
 #[derive(Debug, PartialEq, Clone)]
 pub enum Item {
     Comment,
-    Instruction { i: Instruction },
-    Assignment { l: String, e: Expression },
-    DataTable { l: String },
-    Dsw { v: Vec<Expression> },
-    Label { v: String },
-    Byte { values: Vec<Expression> },
-    Res { count: Expression, fill: Option<Expression> },
-    Org { addr: Expression },
-    Align { boundary: Expression, fill: Option<Expression> },
-    Assert { lhs: Expression, op: CompareOp, rhs: Expression, msg: Option<String> },
+    Instruction {
+        i: Instruction,
+    },
+    Assignment {
+        l: String,
+        e: Expression,
+    },
+    DataTable {
+        l: String,
+    },
+    Dsw {
+        v: Vec<Expression>,
+    },
+    Label {
+        v: String,
+    },
+    Byte {
+        values: Vec<Expression>,
+    },
+    Res {
+        count: Expression,
+        fill: Option<Expression>,
+    },
+    Org {
+        addr: Expression,
+    },
+    Align {
+        boundary: Expression,
+        fill: Option<Expression>,
+    },
+    Assert {
+        lhs: Expression,
+        op: CompareOp,
+        rhs: Expression,
+        msg: Option<String>,
+    },
     BeginScope,
     EndScope,
 }
@@ -371,10 +389,7 @@ fn parse_binary(input: &str) -> IResult<&str, Address> {
         space0,
         preceded(
             tag("%"),
-            map_res(
-                recognize(pair(one_of("01"), many0(one_of("01_")))),
-                tobin,
-            ),
+            map_res(recognize(pair(one_of("01"), many0(one_of("01_")))), tobin),
         ),
     )(input)
 }
@@ -442,35 +457,23 @@ fn parse_primary_expr(input: &str) -> IResult<&str, Expression> {
 }
 
 fn parse_lo_expr(input: &str) -> IResult<&str, Expression> {
-    preceded(
-        delimited(space0, char('<'), space0),
-        parse_unary_expr,
-    )(input)
-    .map(|(next_input, res)| (next_input, Expression::LoByte { e: Box::new(res) }))
+    preceded(delimited(space0, char('<'), space0), parse_unary_expr)(input)
+        .map(|(next_input, res)| (next_input, Expression::LoByte { e: Box::new(res) }))
 }
 
 fn parse_hi_expr(input: &str) -> IResult<&str, Expression> {
-    preceded(
-        delimited(space0, char('>'), space0),
-        parse_unary_expr,
-    )(input)
-    .map(|(next_input, res)| (next_input, Expression::HiByte { e: Box::new(res) }))
+    preceded(delimited(space0, char('>'), space0), parse_unary_expr)(input)
+        .map(|(next_input, res)| (next_input, Expression::HiByte { e: Box::new(res) }))
 }
 
 fn parse_neg_expr(input: &str) -> IResult<&str, Expression> {
-    preceded(
-        delimited(space0, char('-'), space0),
-        parse_unary_expr,
-    )(input)
-    .map(|(next_input, res)| (next_input, Expression::Neg { e: Box::new(res) }))
+    preceded(delimited(space0, char('-'), space0), parse_unary_expr)(input)
+        .map(|(next_input, res)| (next_input, Expression::Neg { e: Box::new(res) }))
 }
 
 fn parse_not_expr(input: &str) -> IResult<&str, Expression> {
-    preceded(
-        delimited(space0, char('~'), space0),
-        parse_unary_expr,
-    )(input)
-    .map(|(next_input, res)| (next_input, Expression::BitNot { e: Box::new(res) }))
+    preceded(delimited(space0, char('~'), space0), parse_unary_expr)(input)
+        .map(|(next_input, res)| (next_input, Expression::BitNot { e: Box::new(res) }))
 }
 
 fn parse_unary_expr(input: &str) -> IResult<&str, Expression> {
@@ -582,7 +585,7 @@ fn parse_operation(input: &str) -> IResult<&str, (Operation, WidthHint)> {
             return Err(nom::Err::Error(nom::error::Error::new(
                 input,
                 nom::error::ErrorKind::Tag,
-            )))
+            )));
         }
         count += 1;
         if count == 3 {
@@ -637,7 +640,7 @@ fn parse_operation(input: &str) -> IResult<&str, (Operation, WidthHint)> {
             return Err(nom::Err::Error(nom::error::Error::new(
                 rest,
                 nom::error::ErrorKind::Tag,
-            )))
+            )));
         }
     } else {
         if rest.is_empty() || {
@@ -649,7 +652,7 @@ fn parse_operation(input: &str) -> IResult<&str, (Operation, WidthHint)> {
             return Err(nom::Err::Error(nom::error::Error::new(
                 input,
                 nom::error::ErrorKind::Tag,
-            )))
+            )));
         }
     };
 
@@ -762,10 +765,7 @@ fn parse_res(input: &str) -> IResult<&str, (Expression, Option<Expression>)> {
 }
 
 fn parse_org(input: &str) -> IResult<&str, Expression> {
-    preceded(
-        space0,
-        preceded(tag(".org"), parse_expr),
-    )(input)
+    preceded(space0, preceded(tag(".org"), parse_expr))(input)
 }
 
 fn parse_align(input: &str) -> IResult<&str, (Expression, Option<Expression>)> {
@@ -820,9 +820,7 @@ fn parse_assert(input: &str) -> IResult<&str, Item> {
             )),
         ),
     )(input)
-    .map(|(next_input, (lhs, op, rhs, msg))| {
-        (next_input, Item::Assert { lhs, op, rhs, msg })
-    })
+    .map(|(next_input, (lhs, op, rhs, msg))| (next_input, Item::Assert { lhs, op, rhs, msg }))
 }
 
 fn parse_begin_scope(input: &str) -> IResult<&str, Item> {
@@ -846,7 +844,10 @@ fn parse_non_comment_item(input: &str) -> IResult<&str, Item> {
         map(parse_byt, |values| Item::Byte { values }),
         map(parse_res, |(count, fill)| Item::Res { count, fill }),
         map(parse_org, |addr| Item::Org { addr }),
-        map(parse_align, |(boundary, fill)| Item::Align { boundary, fill }),
+        map(parse_align, |(boundary, fill)| Item::Align {
+            boundary,
+            fill,
+        }),
         parse_assert,
         map(parse_include_table, |l| Item::DataTable {
             l: l.to_string(),
@@ -1163,8 +1164,14 @@ mod tests {
             (" #23   ", Ok(("", Operand::Immediate { e: i(23) }))),
             (" #<23   ", Ok(("", Operand::Immediate { e: lo(i(23)) }))),
             (" #>23   ", Ok(("", Operand::Immediate { e: hi(i(23)) }))),
-            (" #<$1234 ", Ok(("", Operand::Immediate { e: lo(i(0x1234)) }))),
-            (" #>$1234 ", Ok(("", Operand::Immediate { e: hi(i(0x1234)) }))),
+            (
+                " #<$1234 ",
+                Ok(("", Operand::Immediate { e: lo(i(0x1234)) })),
+            ),
+            (
+                " #>$1234 ",
+                Ok(("", Operand::Immediate { e: hi(i(0x1234)) })),
+            ),
             ("  23   ", Ok(("", Operand::Absolute { e: i(23) }))),
             ("  23,x ", Ok(("", Operand::AbsoluteCommaX { e: i(23) }))),
             ("  23,y ", Ok(("", Operand::AbsoluteCommaY { e: i(23) }))),
@@ -1688,12 +1695,7 @@ mod tests {
 
         // .org
         let (_, item_org) = parse_non_comment_item(".org $c000").unwrap();
-        assert_eq!(
-            item_org,
-            Item::Org {
-                addr: i(0xc000),
-            }
-        );
+        assert_eq!(item_org, Item::Org { addr: i(0xc000) });
 
         // .align
         let (_, item_align1) = parse_non_comment_item(".align 128").unwrap();
@@ -1837,8 +1839,14 @@ mod tests {
         // Basic scope open/close items
         assert_eq!(parse_line(".("), Ok(("", vec![Item::BeginScope])));
         assert_eq!(parse_line(".)"), Ok(("", vec![Item::EndScope])));
-        assert_eq!(parse_line("  .(  ; open scope "), Ok(("", vec![Item::BeginScope])));
-        assert_eq!(parse_line("\t.)\t; close scope"), Ok(("", vec![Item::EndScope])));
+        assert_eq!(
+            parse_line("  .(  ; open scope "),
+            Ok(("", vec![Item::BeginScope]))
+        );
+        assert_eq!(
+            parse_line("\t.)\t; close scope"),
+            Ok(("", vec![Item::EndScope]))
+        );
         assert_eq!(
             parse_line("entry: .("),
             Ok((
@@ -2067,13 +2075,13 @@ mod tests {
         // End-to-end assembly with parenthesized expressions in operands and directives
         let src = [
             "base = $1000",
-            "lda #(1 + 2) * 3",          // a9 09
-            "lda (1 + 2) * 3",           // a5 09 (zp)
-            "lda ($10 + 2),x",           // b5 12 (zp,x)
-            "lda (base + $20) + 4,y",    // b9 24 10 (abs,y)
-            "jmp (base + ($10 * 2))",    // 6c 20 10 (indirect)
-            ".byt -(1 + 2) & $ff",       // fd
-            ".dsw (1 + 2) * (3 + 4)",    // 15 00
+            "lda #(1 + 2) * 3",       // a9 09
+            "lda (1 + 2) * 3",        // a5 09 (zp)
+            "lda ($10 + 2),x",        // b5 12 (zp,x)
+            "lda (base + $20) + 4,y", // b9 24 10 (abs,y)
+            "jmp (base + ($10 * 2))", // 6c 20 10 (indirect)
+            ".byt -(1 + 2) & $ff",    // fd
+            ".dsw (1 + 2) * (3 + 4)", // 15 00
             ".assert (1 + 2) * 3 == 9",
         ];
         let items = parse_lines(src);

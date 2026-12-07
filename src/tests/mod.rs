@@ -143,10 +143,7 @@ fn test_enhancements_assembler() {
 #[test]
 fn test_byte_directive() {
     let st = SymbolTable::new();
-    let src = concat!(
-        "label = $1234\n",
-        ".byt $04, 3, <label, >label\n"
-    );
+    let src = concat!("label = $1234\n", ".byt $04, 3, <label, >label\n");
     let ai = preprocess_and_parse(src, &st);
     let assembled = Assembler::new().assemble(0x0800, &ai).unwrap();
     assert_eq!(assembled.data, vec![0x04, 0x03, 0x34, 0x12]);
@@ -183,12 +180,7 @@ fn test_res_directive() {
     assert_eq!(res2.data, vec![0, 0, 0]);
 
     // .res *-relative count
-    let src3 = concat!(
-        "lda #1\n",
-        "lda #2\n",
-        ".res $0810 - *, $ea\n",
-        "rts\n"
-    );
+    let src3 = concat!("lda #1\n", "lda #2\n", ".res $0810 - *, $ea\n", "rts\n");
     let ai3 = preprocess_and_parse(src3, &st);
     let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap();
     // 0x0800: lda #1 (a9 01)
@@ -227,22 +219,14 @@ fn test_org_directive() {
     assert_eq!(res1.data, vec![0xa9, 0x10, 0x60]);
 
     // mid-program forward jump (zero-padding the gap)
-    let src2 = concat!(
-        "lda #1\n",
-        ".org $0805\n",
-        "rts\n"
-    );
+    let src2 = concat!("lda #1\n", ".org $0805\n", "rts\n");
     let ai2 = preprocess_and_parse(src2, &st);
     let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
     assert_eq!(res2.addr, 0x0800);
     assert_eq!(res2.data, vec![0xa9, 0x01, 0x00, 0x00, 0x00, 0x60]);
 
     // backwards jump returning OriginBackwards
-    let src3 = concat!(
-        "lda #1\n",
-        "lda #2\n",
-        ".org $0801\n"
-    );
+    let src3 = concat!("lda #1\n", "lda #2\n", ".org $0801\n");
     let ai3 = preprocess_and_parse(src3, &st);
     let res3 = Assembler::new().assemble(0x0800, &ai3);
     assert_eq!(
@@ -264,11 +248,7 @@ fn test_align_directive() {
     let st = SymbolTable::new();
 
     // unaligned padding
-    let src1 = concat!(
-        "lda #1\n",
-        ".align 4\n",
-        "rts\n"
-    );
+    let src1 = concat!("lda #1\n", ".align 4\n", "rts\n");
     let ai1 = preprocess_and_parse(src1, &st);
     let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
     // 0x0800: lda #1 (a9 01 - 2 bytes)
@@ -277,20 +257,13 @@ fn test_align_directive() {
     assert_eq!(res1.data, vec![0xa9, 0x01, 0x00, 0x00, 0x60]);
 
     // unaligned padding with custom fill
-    let src2 = concat!(
-        "lda #1\n",
-        ".align 4, $ea\n",
-        "rts\n"
-    );
+    let src2 = concat!("lda #1\n", ".align 4, $ea\n", "rts\n");
     let ai2 = preprocess_and_parse(src2, &st);
     let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
     assert_eq!(res2.data, vec![0xa9, 0x01, 0xea, 0xea, 0x60]);
 
     // already aligned (0 bytes emitted)
-    let src3 = concat!(
-        ".align 256\n",
-        "rts\n"
-    );
+    let src3 = concat!(".align 256\n", "rts\n");
     let ai3 = preprocess_and_parse(src3, &st);
     let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap();
     assert_eq!(res3.data, vec![0x60]);
@@ -422,7 +395,10 @@ fn test_width_hints_parsing_and_self_modifying() {
     let mut st_zp = SymbolTable::new();
     st_zp.set_label("zp", 0x02);
     let ai6 = preprocess_and_parse("ldx.z zp,y\n rts", &st_zp);
-    let res6 = Assembler::new().with_values(&st_zp).assemble(0x0800, &ai6).unwrap();
+    let res6 = Assembler::new()
+        .with_values(&st_zp)
+        .assemble(0x0800, &ai6)
+        .unwrap();
     assert_eq!(res6.data, vec![0xb6, 0x02, 0x60]);
 
     // asm! macro support
@@ -728,19 +704,18 @@ fn test_nested_and_sibling_scopes_no_collision() {
     assert_eq!(
         chunk.data,
         vec![
-            0xad, 0x08, 0x08,
-            0xad, 0x07, 0x08,
-            0x60,
-            0x22,
-            0x11,
-            0xad, 0x0d, 0x08,
-            0x60,
-            0x33,
+            0xad, 0x08, 0x08, 0xad, 0x07, 0x08, 0x60, 0x22, 0x11, 0xad, 0x0d, 0x08, 0x60, 0x33,
         ]
     );
 
     // Inner-only label is not visible in outer scope
-    let leak_src = concat!(".(\n", "inner_only:\n", "    nop\n", ".)\n", "    jmp inner_only\n");
+    let leak_src = concat!(
+        ".(\n",
+        "inner_only:\n",
+        "    nop\n",
+        ".)\n",
+        "    jmp inner_only\n"
+    );
     let leak_err = Assembler::new().assemble(0x0800, &preprocess_and_parse(leak_src, &st));
     assert_eq!(
         leak_err,
@@ -792,16 +767,8 @@ fn test_parent_scope_at_references_and_definitions() {
     assert_eq!(
         chunk.data,
         vec![
-            0xe8,
-            0x20, 0x0f, 0x08,
-            0xe8,
-            0xe8,
-            0x20, 0x00, 0x08,
-            0x20, 0x04, 0x08,
-            0x20, 0x05, 0x08,
-            0x60,
-            0xa9, 0x03,
-            0xa9, 0x07,
+            0xe8, 0x20, 0x0f, 0x08, 0xe8, 0xe8, 0x20, 0x00, 0x08, 0x20, 0x04, 0x08, 0x20, 0x05,
+            0x08, 0x60, 0xa9, 0x03, 0xa9, 0x07,
         ]
     );
     assert_eq!(chunk.symbols.get("foo"), Some(&0x0800));
@@ -809,7 +776,14 @@ fn test_parent_scope_at_references_and_definitions() {
     assert_eq!(chunk.symbols.get("root_const"), Some(&0x0007));
 
     // wop was defined into enclosing scope (s0), not root
-    let wop_not_root_src = concat!(".(\n", "    .(\n", "        @wop = 3\n", "    .)\n", ".)\n", "lda #wop\n");
+    let wop_not_root_src = concat!(
+        ".(\n",
+        "    .(\n",
+        "        @wop = 3\n",
+        "    .)\n",
+        ".)\n",
+        "lda #wop\n"
+    );
     let wop_err = Assembler::new().assemble(0x0800, &preprocess_and_parse(wop_not_root_src, &st));
     assert_eq!(
         wop_err,
@@ -912,7 +886,10 @@ fn test_forward_referenced_inner_shadowing() {
     let abs_chunk = Assembler::new()
         .assemble(0x0800, &preprocess_and_parse(abs_shadow_src, &st))
         .unwrap();
-    assert_eq!(abs_chunk.data, vec![0xad, 0x04, 0x08, 0x60, 0xe8, 0xa5, 0x10]);
+    assert_eq!(
+        abs_chunk.data,
+        vec![0xad, 0x04, 0x08, 0x60, 0xe8, 0xa5, 0x10]
+    );
 }
 
 #[test]
@@ -944,8 +921,7 @@ fn test_scope_errors_and_display() {
     assert_eq!(extra_close, Err(crate::LdastaError::UnexpectedScopeClose));
 
     // ScopeUnderflow in expression, label, and assignment
-    let underflow_expr =
-        Assembler::new().assemble(0x0800, &preprocess_and_parse("lda @foo", &st));
+    let underflow_expr = Assembler::new().assemble(0x0800, &preprocess_and_parse("lda @foo", &st));
     assert_eq!(
         underflow_expr,
         Err(crate::LdastaError::ScopeUnderflow {
@@ -959,10 +935,8 @@ fn test_scope_errors_and_display() {
         "Symbol '@foo' traverses 1 parent scopes, but current scope depth is 0"
     );
 
-    let underflow_nested = Assembler::new().assemble(
-        0x0800,
-        &preprocess_and_parse(".(\n jsr @@foo\n .)", &st),
-    );
+    let underflow_nested =
+        Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n jsr @@foo\n .)", &st));
     assert_eq!(
         underflow_nested,
         Err(crate::LdastaError::ScopeUnderflow {
@@ -983,10 +957,8 @@ fn test_scope_errors_and_display() {
         })
     );
 
-    let underflow_assign = Assembler::new().assemble(
-        0x0800,
-        &preprocess_and_parse(".(\n @@bad = 1\n .)", &st),
-    );
+    let underflow_assign =
+        Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n @@bad = 1\n .)", &st));
     assert_eq!(
         underflow_assign,
         Err(crate::LdastaError::ScopeUnderflow {
@@ -997,8 +969,10 @@ fn test_scope_errors_and_display() {
     );
 
     // DuplicateLabel at root, within a scope, and via @ into parent scope
-    let dup_root =
-        Assembler::new().assemble(0x0800, &preprocess_and_parse("dup:\n nop\n dup:\n rts", &st));
+    let dup_root = Assembler::new().assemble(
+        0x0800,
+        &preprocess_and_parse("dup:\n nop\n dup:\n rts", &st),
+    );
     assert_eq!(
         dup_root,
         Err(crate::LdastaError::DuplicateLabel {

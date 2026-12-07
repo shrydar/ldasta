@@ -72,9 +72,7 @@ pub mod utils;
 mod tests;
 
 pub use assembler::parser::{CompareOp, Instruction, Item, Operand, WidthHint};
-pub use assembler::{
-    Assembler, LayoutBuilder, LayoutOutput, SectionInfo, preprocess_and_parse,
-};
+pub use assembler::{Assembler, LayoutBuilder, LayoutOutput, SectionInfo, preprocess_and_parse};
 use std::collections::HashMap;
 pub use utils::DataChunk;
 
@@ -89,24 +87,62 @@ pub struct Inclusions(pub std::collections::HashMap<String, Vec<u8>>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LdastaError {
-    BranchOutOfRange { pc: usize, delta: i32 },
+    BranchOutOfRange {
+        pc: usize,
+        delta: i32,
+    },
     LabelNotFound(String),
     ParserFailure(String),
     DivisionByZero,
     InvalidAddressingMode,
-    ByteOutOfRange { pc: Address, value: usize },
-    OriginBackwards { pc: Address, target: Address },
-    InvalidAlignment { pc: Address, boundary: usize },
-    AssertionFailed { pc: Address, msg: String },
-    DuplicateSection { name: String },
-    IncompatibleSectionAppend { name: String },
-    UnknownSection { name: String },
-    CyclicSectionDependency { name: String },
-    MissingSectionAddress { name: String },
-    SectionLoadOverlap { first: String, second: String, addr: Address },
-    SectionRunOverlap { phase: String, first: String, second: String, addr: Address },
-    OrgNotAllowedInSection { section: String },
-    LayoutDidNotConverge { max_passes: usize },
+    ByteOutOfRange {
+        pc: Address,
+        value: usize,
+    },
+    OriginBackwards {
+        pc: Address,
+        target: Address,
+    },
+    InvalidAlignment {
+        pc: Address,
+        boundary: usize,
+    },
+    AssertionFailed {
+        pc: Address,
+        msg: String,
+    },
+    DuplicateSection {
+        name: String,
+    },
+    IncompatibleSectionAppend {
+        name: String,
+    },
+    UnknownSection {
+        name: String,
+    },
+    CyclicSectionDependency {
+        name: String,
+    },
+    MissingSectionAddress {
+        name: String,
+    },
+    SectionLoadOverlap {
+        first: String,
+        second: String,
+        addr: Address,
+    },
+    SectionRunOverlap {
+        phase: String,
+        first: String,
+        second: String,
+        addr: Address,
+    },
+    OrgNotAllowedInSection {
+        section: String,
+    },
+    LayoutDidNotConverge {
+        max_passes: usize,
+    },
     UnclosedScope,
     UnexpectedScopeClose,
     ScopeUnderflow {
@@ -114,7 +150,9 @@ pub enum LdastaError {
         levels: usize,
         depth: usize,
     },
-    DuplicateLabel { name: String },
+    DuplicateLabel {
+        name: String,
+    },
 }
 
 impl std::fmt::Display for LdastaError {
@@ -139,16 +177,12 @@ impl std::fmt::Display for LdastaError {
                 "Origin cannot move backwards from ${:04X} to ${:04X}",
                 pc, target
             ),
-            Self::InvalidAlignment { pc, boundary } => write!(
-                f,
-                "Invalid alignment boundary {} at ${:04X}",
-                boundary, pc
-            ),
-            Self::AssertionFailed { pc, msg } => write!(
-                f,
-                "Assertion failed at ${:04X}: {}",
-                pc, msg
-            ),
+            Self::InvalidAlignment { pc, boundary } => {
+                write!(f, "Invalid alignment boundary {} at ${:04X}", boundary, pc)
+            }
+            Self::AssertionFailed { pc, msg } => {
+                write!(f, "Assertion failed at ${:04X}: {}", pc, msg)
+            }
             Self::DuplicateSection { name } => {
                 write!(f, "Duplicate section definition: {}", name)
             }
@@ -161,17 +195,30 @@ impl std::fmt::Display for LdastaError {
             }
             Self::UnknownSection { name } => write!(f, "Unknown section: {}", name),
             Self::CyclicSectionDependency { name } => {
-                write!(f, "Cyclic dependency detected in section placement: {}", name)
+                write!(
+                    f,
+                    "Cyclic dependency detected in section placement: {}",
+                    name
+                )
             }
             Self::MissingSectionAddress { name } => {
                 write!(f, "Missing section address for section: {}", name)
             }
-            Self::SectionLoadOverlap { first, second, addr } => write!(
+            Self::SectionLoadOverlap {
+                first,
+                second,
+                addr,
+            } => write!(
                 f,
                 "Section load overlap between '{}' and '{}' at ${:04X}",
                 first, second, addr
             ),
-            Self::SectionRunOverlap { phase, first, second, addr } => write!(
+            Self::SectionRunOverlap {
+                phase,
+                first,
+                second,
+                addr,
+            } => write!(
                 f,
                 "Section run overlap in phase '{}' between '{}' and '{}' at ${:04X}",
                 phase, first, second, addr

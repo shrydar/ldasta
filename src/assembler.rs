@@ -3,9 +3,7 @@ pub mod parser;
 
 use crate::opcodes::{AddressingMode, Operation, build_opcode_table};
 use crate::utils::{DataChunk, pack16};
-use crate::{
-    Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable, WidthHint,
-};
+use crate::{Address, Inclusions, Instruction, Item, LdastaError, Operand, SymbolTable, WidthHint};
 use std::collections::{HashMap, HashSet};
 
 pub use layout::{LayoutBuilder, LayoutOutput, SectionInfo};
@@ -171,11 +169,7 @@ impl Assembler {
             Err(err) => Err(err),
         }
     }
-    fn assemble_instruction(
-        &mut self,
-        i: &Instruction,
-        pass: usize,
-    ) -> Result<(), LdastaError> {
+    fn assemble_instruction(&mut self, i: &Instruction, pass: usize) -> Result<(), LdastaError> {
         let Instruction {
             operation,
             operand,
@@ -196,27 +190,13 @@ impl Assembler {
         } else {
             let (e, opz, opa) = match operand {
                 Operand::Implicit => unreachable!(),
-                Operand::Immediate { e } => {
-                    (e, AddressingMode::IMM, AddressingMode::INVALID)
-                }
-                Operand::Absolute { e } => {
-                    (e, AddressingMode::AZP, AddressingMode::ABS)
-                }
-                Operand::AbsoluteCommaX { e } => {
-                    (e, AddressingMode::ZPX, AddressingMode::ABX)
-                }
-                Operand::AbsoluteCommaY { e } => {
-                    (e, AddressingMode::ZPY, AddressingMode::ABY)
-                }
-                Operand::IndirectIndexed { e } => {
-                    (e, AddressingMode::IZY, AddressingMode::INVALID)
-                }
-                Operand::IndexedIndirect { e } => {
-                    (e, AddressingMode::IZX, AddressingMode::INVALID)
-                }
-                Operand::Indirect { e } => {
-                    (e, AddressingMode::INVALID, AddressingMode::IND)
-                }
+                Operand::Immediate { e } => (e, AddressingMode::IMM, AddressingMode::INVALID),
+                Operand::Absolute { e } => (e, AddressingMode::AZP, AddressingMode::ABS),
+                Operand::AbsoluteCommaX { e } => (e, AddressingMode::ZPX, AddressingMode::ABX),
+                Operand::AbsoluteCommaY { e } => (e, AddressingMode::ZPY, AddressingMode::ABY),
+                Operand::IndirectIndexed { e } => (e, AddressingMode::IZY, AddressingMode::INVALID),
+                Operand::IndexedIndirect { e } => (e, AddressingMode::IZX, AddressingMode::INVALID),
+                Operand::Indirect { e } => (e, AddressingMode::INVALID, AddressingMode::IND),
             };
 
             let allows_width_hint = matches!(
@@ -246,10 +226,7 @@ impl Assembler {
                         let v = match val {
                             Some(v) => {
                                 if final_pass && v > 0xff {
-                                    return Err(LdastaError::ByteOutOfRange {
-                                        pc: spc,
-                                        value: v,
-                                    });
+                                    return Err(LdastaError::ByteOutOfRange { pc: spc, value: v });
                                 }
                                 v
                             }
@@ -277,10 +254,7 @@ impl Assembler {
                         if let Some(v) = val {
                             let delta = v as i32 - self.pc as i32 - 1;
                             if final_pass && (delta < -128 || delta > 127) {
-                                return Err(LdastaError::BranchOutOfRange {
-                                    pc: self.pc,
-                                    delta,
-                                });
+                                return Err(LdastaError::BranchOutOfRange { pc: self.pc, delta });
                             }
                             self.emit((delta & 0xff) as u8);
                         } else {
@@ -516,12 +490,7 @@ impl Assembler {
                         let r_val = self.eval_expr_in_scope(rhs)?;
                         if !op.eval(l_val, r_val) {
                             let error_msg = msg.clone().unwrap_or_else(|| {
-                                format!(
-                                    "Assertion failed: {} {} {}",
-                                    l_val,
-                                    op.as_str(),
-                                    r_val
-                                )
+                                format!("Assertion failed: {} {} {}", l_val, op.as_str(), r_val)
                             });
                             return Err(LdastaError::AssertionFailed {
                                 pc: self.pc,

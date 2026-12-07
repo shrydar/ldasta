@@ -7,6 +7,7 @@
 1. [Getting Started](#1-getting-started)
 2. [Assembling Code: `asm!` and `Assembler`](#2-assembling-code-asm-and-assembler)
    - [Inline Assembly with the `asm!` Macro](#inline-assembly-with-the-asm-macro)
+   - [Parsing Assembly with the `parse_asm!` Macro](#parsing-assembly-with-the-parse_asm-macro)
    - [Source Files with `preprocess_and_parse` and `Assembler`](#source-files-with-preprocess_and_parse-and-assembler)
 3. [Assembly Language Reference](#3-assembly-language-reference)
    - [Syntax and Line Format](#syntax-and-line-format)
@@ -126,6 +127,59 @@ assert_eq!(
 ```
 
 Because `asm!` always creates a fresh `SymbolTable` internally, step up to `preprocess_and_parse` + `Assembler` when your assembly lives in separate `.s` files or when you need to pass a pre-built `SymbolTable` or `Inclusions` table.
+
+### Parsing Assembly with the `parse_asm!` Macro
+
+The `parse_asm!` macro (exported at the crate root as `ldasta::parse_asm`) is a convenient shorthand for `preprocess_and_parse(src, &SymbolTable::new())`. It returns `Vec<Item>` directly, which makes it ideal when building sections for `LayoutBuilder` or assembling multiple passes with `Assembler` without needing preprocessor defines.
+
+#### Forms
+
+```rust
+// 1. Parse a source string expression
+parse_asm!(src)
+
+// 2. Format a source string with format! arguments, then parse it
+parse_asm!(fmt, arg1, arg2, ...)
+```
+
+#### Example
+
+```rust
+use ldasta::{Assembler, LayoutBuilder, parse_asm};
+
+// Parse a static snippet into reusable `Vec<Item>`
+let items = parse_asm!(
+    r#"
+    loop:
+        dex
+        bne loop
+        rts
+    "#
+);
+let chunk = Assembler::new().assemble(0x080d, &items).unwrap();
+assert_eq!(chunk.data, vec![0xca, 0xd0, 0xfd, 0x60]);
+
+// Format dynamic values into the source string before parsing
+let color = 0x00;
+let border_reg = 0xd020;
+let init = parse_asm!(
+    "lda #${:02x}\n sta ${:04x}\n rts",
+    color,
+    border_reg,
+);
+
+let layout = LayoutBuilder::new()
+    .section_asm("init", init)
+    .run_fixed(0x080d)
+    .build()
+    .unwrap();
+assert_eq!(
+    layout.chunks()[0].data,
+    vec![0xa9, 0x00, 0x8d, 0x20, 0xd0, 0x60]
+);
+```
+
+Because `parse_asm!` passes an empty `SymbolTable` to the preprocessor, `.if` and `.ifdef` conditionals cannot see external defines; use `preprocess_and_parse(src, &defines)` when you need conditional preprocessing.
 
 ### Source Files with `preprocess_and_parse` and `Assembler`
 

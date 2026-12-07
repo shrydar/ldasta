@@ -33,6 +33,36 @@ macro_rules! asm {
     }};
 }
 
+/// Helper macro to preprocess and parse assembly source into `Vec<Item>`
+/// using an empty `SymbolTable`.
+///
+/// Accepts either a single source expression or `format!`-style arguments.
+///
+/// # Examples
+/// ```
+/// # use ldasta::{Assembler, parse_asm};
+/// let items = parse_asm!("lda #$42\n rts");
+/// let chunk = Assembler::new().assemble(0x080d, &items).unwrap();
+/// assert_eq!(chunk.data, vec![0xa9, 0x42, 0x60]);
+///
+/// let val = 0x23;
+/// let formatted = parse_asm!("lda #${:02x}\n rts", val);
+/// let chunk2 = Assembler::new().assemble(0x080d, &formatted).unwrap();
+/// assert_eq!(chunk2.data, vec![0xa9, 0x23, 0x60]);
+/// ```
+#[macro_export]
+macro_rules! parse_asm {
+    ($src:expr) => {
+        $crate::assembler::preprocess_and_parse($src, &$crate::SymbolTable::new())
+    };
+    ($fmt:expr, $($arg:tt)*) => {
+        $crate::assembler::preprocess_and_parse(
+            &format!($fmt, $($arg)*),
+            &$crate::SymbolTable::new(),
+        )
+    };
+}
+
 pub mod assembler;
 pub mod emu;
 mod opcodes;

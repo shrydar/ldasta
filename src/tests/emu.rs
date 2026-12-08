@@ -1,5 +1,5 @@
 use crate::assembler::{Assembler, preprocess_and_parse};
-use crate::emu::{BusLogger, Emu};
+use crate::emu::{BusListener, Emu};
 use crate::{Address, SymbolTable};
 
 struct SidLog {
@@ -12,7 +12,7 @@ impl SidLog {
     }
 }
 
-impl BusLogger for SidLog {
+impl BusListener for SidLog {
     fn log(&mut self, cycle: usize, address: Address, data: u8, write: bool) {
         if address & 0xff00 == 0xd400 && write {
             self.trace.push((cycle, address & 0x1f, data))

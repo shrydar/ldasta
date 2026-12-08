@@ -17,8 +17,12 @@ impl Mem {
     }
 }
 
-pub trait BusLogger {
+pub trait BusListener {
     fn log(&mut self, cycle: usize, address: Address, data: u8, write: bool);
+}
+
+impl BusListener for () {
+    fn log(&mut self, _cycle: usize, _address: Address, _data: u8, _write: bool) {}
 }
 
 pub struct CPU {
@@ -108,7 +112,7 @@ impl Emu {
     }
     pub fn call<T>(&mut self, address: Address, limit: usize, l: &mut T) -> usize
     where
-        T: BusLogger,
+        T: BusListener,
     {
         self.jmp(address);
         let start_sp = self.cpu.s;

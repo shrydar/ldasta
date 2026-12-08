@@ -654,10 +654,10 @@ fn resolve_section_addrs(
 mod tests {
     use super::*;
     use crate::assembler::preprocess_and_parse;
-    use crate::emu::{BusLogger, Emu};
+    use crate::emu::{BusListener, Emu};
 
     struct NoopLogger;
-    impl BusLogger for NoopLogger {
+    impl BusListener for NoopLogger {
         fn log(&mut self, _cycle: usize, _address: Address, _data: u8, _write: bool) {}
     }
 

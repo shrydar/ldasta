@@ -99,7 +99,7 @@ Every trailing `name = value` argument is cast with `value as usize` and inserte
 
 - instruction operands and expressions (`lda #val`, `lda #<target`, `sta dest,x`)
 - directives (`.byt`, `.res`, `.align`, `.assert`)
-- preprocessor conditionals (`.ifdef` and `.if`)
+- preprocessor conditionals (`#ifdef`, `#ifndef`, and `#if`)
 
 ```rust
 use ldasta::asm;
@@ -110,9 +110,9 @@ let chunk = asm!(
     r#"
         lda #<target
         ldx #>target
-        .if DEBUG
+        #if DEBUG
             inc $d020
-        .endif
+        #endif
         rts
     "#,
     target = target_addr,
@@ -130,7 +130,7 @@ Because `asm!` always creates a fresh `SymbolTable` internally, step up to `prep
 
 ### Parsing Assembly with the `parse_asm!` Macro
 
-The `parse_asm!` macro (exported at the crate root as `ldasta::parse_asm`) is a convenient shorthand for `preprocess_and_parse(src, &SymbolTable::new())`. It returns `Vec<Item>` directly, which makes it ideal when building sections for `LayoutBuilder` or assembling multiple passes with `Assembler` without needing preprocessor defines.
+The `parse_asm!` macro (exported at the crate root as `ldasta::parse_asm`) is a convenient shorthand for `preprocess_and_parse_with_origin(concat!(file!(), ":", line!()), src, &SymbolTable::new())`. It unwraps and returns `Vec<AsmNode>` directly (panicking with location context on syntax or preprocessor errors), which makes it ideal when building sections for `LayoutBuilder` or assembling multiple passes with `Assembler` without needing preprocessor defines. For fallible callers, `try_parse_asm!` has the same forms and returns `Result<Vec<AsmNode>, LdastaError>`.
 
 #### Forms
 
@@ -148,7 +148,7 @@ parse_asm!(src)
 ```rust
 use ldasta::{Assembler, LayoutBuilder, parse_asm};
 
-// Parse a static snippet into reusable `Vec<Item>`
+// Parse a static snippet into reusable `Vec<AsmNode>`
 let items = parse_asm!(
     r#"
     loop:
@@ -176,13 +176,13 @@ assert_eq!(
 );
 ```
 
-Because `parse_asm!` passes an empty `SymbolTable` to the preprocessor, `.if` and `.ifdef` conditionals cannot see external defines; use `preprocess_and_parse(src, &defines)` when you need conditional preprocessing.
+Because `parse_asm!` passes an empty `SymbolTable` to the preprocessor, `#if` / `#ifdef` / `#ifndef` conditionals cannot see external defines; use `preprocess_and_parse(src, &defines)` (or `preprocess_and_parse_with_origin(origin, src, &defines)`) when you need conditional preprocessing.
 
 ### Source Files with `preprocess_and_parse` and `Assembler`
 
 For anything larger than an inline snippet, the standard workflow is to keep your 6502 code in separate `.s` files, embed them at compile time with Rust's `include_str!`, and run the two-step pipeline:
 
-1. `preprocess_and_parse(src, &defines)` — evaluates `.if` / `.ifdef` / `.else` / `.endif` directives against `defines` and parses the active lines into `Vec<Item>`.
+1. `preprocess_and_parse(src, &defines)` (or `preprocess_and_parse_with_origin(origin, src, &defines)`) — evaluates `#if` / `#ifdef` / `#ifndef` / `#else` / `#endif` directives against `defines` and parses the active lines into `Result<Vec<AsmNode>, LdastaError>`.
 2. `Assembler::new().with_values(conf).assemble(addr, &items)` — resolves labels and expressions against `conf` and returns `Result<DataChunk, LdastaError>`.
 
 Keeping preprocessor flags (`defines`) separate from shared addresses and constants (`conf`) lets you compile the same `.s` file with different feature combinations, though you can also pass the same `SymbolTable` to both.
@@ -200,11 +200,11 @@ fn assemble_routine(
     // Embed the assembly file at compile time (no runtime file I/O)
     let src = include_str!("../asm/routine.s");
 
-    // Boolean flags convert to 0 or 1 via .into() for `.if` conditionals
+    // Boolean flags convert to 0 or 1 via .into() for `#if` conditionals
     let mut defines = SymbolTable::new();
     defines.set_label("DOCLI", do_cli.into());
 
-    let items = preprocess_and_parse(src, &defines);
+    let items = preprocess_and_parse(src, &defines)?;
     let mut a = Assembler::new().with_values(conf);
     a.assemble(start_addr, &items)
 }
@@ -212,10 +212,10 @@ fn assemble_routine(
 
 #### Measuring and Placing Against an End Address
 
-Because `preprocess_and_parse` produces reusable `Vec<Item>`, you can assemble once at a dummy address to measure the routine's length, compute a start address flush against an upper boundary, and assemble again at the final address:
+Because `preprocess_and_parse` produces reusable `Vec<AsmNode>`, you can assemble once at a dummy address to measure the routine's length, compute a start address flush against an upper boundary, and assemble again at the final address:
 
 ```rust
-let items = preprocess_and_parse(src, &defines);
+let items = preprocess_and_parse(src, &defines)?;
 let mut a = Assembler::new().with_values(conf);
 
 let pass1 = a.assemble(0x8000, &items)?;
@@ -519,23 +519,23 @@ use ldasta::{Assembler, SymbolTable, preprocess_and_parse};
 let mut st = SymbolTable::new();
 st.set_label("BORDER", 0xd020);
 st.set_label("BG", 0xd021);
-st.set_label("PAL", 1);           // enables `.if PAL`
+st.set_label("PAL", 1);           // enables `#if PAL`
 
 let src = r#"
 entry:
     lda #$00
     sta BORDER
-    .if PAL
+    #if PAL
         lda #$06
-    .else
+    #else
         lda #$0e
-    .endif
+    #endif
     sta BG
     rts
 "#;
 
-// Pass `st` to the preprocessor (for .if/.ifdef) AND to the assembler (for operands)
-let items = preprocess_and_parse(src, &st);
+// Pass `st` to the preprocessor (for #if/#ifdef/#ifndef) AND to the assembler (for operands)
+let items = preprocess_and_parse(src, &st).unwrap();
 let chunk = Assembler::new()
     .with_values(&st)
     .assemble(0x080d, &items)
@@ -579,7 +579,7 @@ If you assemble one chunk first (for instance, a runtime library or data block) 
 ```rust
 let lib = asm!(0xc000, "helper:\n inx\n rts").unwrap();
 
-let items = preprocess_and_parse("jsr helper\n rts", &lib.symbols);
+let items = preprocess_and_parse("jsr helper\n rts", &lib.symbols).unwrap();
 let main_chunk = Assembler::new()
     .with_values(&lib.symbols)
     .assemble(0x080d, &items)
@@ -917,7 +917,7 @@ let err = LayoutBuilder::new()
     .build()
     .unwrap_err();
 
-assert!(matches!(err, LdastaError::SectionRunOverlap { .. }));
+assert!(matches!(err.kind, LdastaErrorKind::SectionRunOverlap { .. }));
 ```
 
 #### Example 5: Aligning Runtime Addresses & Filling Gaps
@@ -981,7 +981,7 @@ sine_data:
     .include_table sine_table
 "#;
 
-let items = preprocess_and_parse(src, &st);
+let items = preprocess_and_parse(src, &st).unwrap();
 let chunk = Assembler::new()
     .with_values(&st)
     .with_data(&inclusions)
@@ -996,10 +996,15 @@ assert_eq!(chunk.symbols.get("start"), Some(&0x080d));
 
 ---
 
-## 9. Error Reference (`LdastaError`)
+## 9. Error Reference (`LdastaError` / `LdastaErrorKind`)
 
-| Error Variant | Cause |
+`LdastaError` wraps an `LdastaErrorKind` along with optional source provenance (`loc: Option<SourceLoc>`) and section context (`section: Option<String>`), rendering as `[section 'name'] origin:line (line N): message | snippet` when context is present.
+
+| Error Variant (`LdastaErrorKind`) | Cause |
 | --- | --- |
+| `SyntaxError { message }` | Strict line parsing failed (e.g., unsupported `//` comments or unexpected trailing characters). |
+| `PreprocessorError { message }` | Malformed `#if` / `#ifdef` / `#ifndef` / `#else` / `#endif` directive or unclosed block at EOF. |
+| `TableNotFound { name }` | `.include_table` referenced a table name not registered in `Inclusions`. |
 | `LabelNotFound(name)` | A referenced symbol was not defined in the visible scope chain (or at the exact target scope for `@`-prefixed lookups). |
 | `DuplicateLabel { name }` | Two labels with the same name were defined in the same scope (including via `@` export). |
 | `InvalidAddressingMode` | The instruction does not support the given operand or width hint (e.g., `lda ($ac00)`, `inx.z`, `bne.w`, `stx.w $10,y`). |

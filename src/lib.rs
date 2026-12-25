@@ -6,18 +6,24 @@
 /// # Examples
 /// ```
 /// # use ldasta::asm;
-/// let chunk = asm!(0x080d, "rts");
-/// let dynamic = asm!(0x080d, "lda #val\n rts", val = 23);
+/// let chunk = asm!(0x080d, "rts").unwrap();
+/// let dynamic = asm!(0x080d, "lda #val\n rts", val = 23).unwrap();
 /// ```
 #[macro_export]
 macro_rules! asm {
     // static source, no runtime values
     ($address:expr, $src:expr $(,)?) => {{
         let st = $crate::SymbolTable::new();
-        let items = $crate::assembler::preprocess_and_parse($src, &st);
-        $crate::assembler::Assembler::new()
-            .with_values(&st)
-            .assemble($address, &items)
+        $crate::assembler::preprocess_and_parse_with_origin(
+            concat!(file!(), ":", line!()),
+            $src,
+            &st,
+        )
+        .and_then(|items| {
+            $crate::assembler::Assembler::new()
+                .with_values(&st)
+                .assemble($address, &items)
+        })
     }};
 
     // static source, runtime values injected into symbol table
@@ -26,16 +32,45 @@ macro_rules! asm {
         $(
             st.set_label(stringify!($name), $val as usize);
         )+
-        let items = $crate::assembler::preprocess_and_parse($src, &st);
-        $crate::assembler::Assembler::new()
-            .with_values(&st)
-            .assemble($address, &items)
+        $crate::assembler::preprocess_and_parse_with_origin(
+            concat!(file!(), ":", line!()),
+            $src,
+            &st,
+        )
+        .and_then(|items| {
+            $crate::assembler::Assembler::new()
+                .with_values(&st)
+                .assemble($address, &items)
+        })
     }};
 }
 
-/// Helper macro to preprocess and parse assembly source into `Vec<Item>`
+/// Fallible helper macro to preprocess and parse assembly source into
+/// `Result<Vec<AsmNode>, LdastaError>` using an empty `SymbolTable`.
+///
+/// Accepts either a single source expression or `format!`-style arguments.
+#[macro_export]
+macro_rules! try_parse_asm {
+    ($fmt:literal $(, $($arg:tt)*)?) => {
+        $crate::assembler::preprocess_and_parse_with_origin(
+            concat!(file!(), ":", line!()),
+            &format!($fmt $(, $($arg)*)?),
+            &$crate::SymbolTable::new(),
+        )
+    };
+    ($src:expr) => {
+        $crate::assembler::preprocess_and_parse_with_origin(
+            concat!(file!(), ":", line!()),
+            $src,
+            &$crate::SymbolTable::new(),
+        )
+    };
+}
+
+/// Helper macro to preprocess and parse assembly source into `Vec<AsmNode>`
 /// using an empty `SymbolTable`.
 ///
+/// Panics with a diagnostic message if preprocessing or parsing fails.
 /// Accepts either a single source expression or `format!`-style arguments.
 ///
 /// # Examples
@@ -58,13 +93,12 @@ macro_rules! asm {
 #[macro_export]
 macro_rules! parse_asm {
     ($fmt:literal $(, $($arg:tt)*)?) => {
-        $crate::assembler::preprocess_and_parse(
-            &format!($fmt $(, $($arg)*)?),
-            &$crate::SymbolTable::new(),
-        )
+        $crate::try_parse_asm!($fmt $(, $($arg)*)?)
+            .unwrap_or_else(|e| panic!("parse_asm! syntax error at {}:{} -> {}", file!(), line!(), e))
     };
     ($src:expr) => {
-        $crate::assembler::preprocess_and_parse($src, &$crate::SymbolTable::new())
+        $crate::try_parse_asm!($src)
+            .unwrap_or_else(|e| panic!("parse_asm! syntax error at {}:{} -> {}", file!(), line!(), e))
     };
 }
 
@@ -76,8 +110,13 @@ pub mod utils;
 #[cfg(test)]
 mod tests;
 
-pub use assembler::parser::{CompareOp, Instruction, Item, Operand, WidthHint};
-pub use assembler::{Assembler, LayoutBuilder, LayoutOutput, SectionInfo, preprocess_and_parse};
+pub use assembler::parser::{
+    AsmKind, AsmNode, CompareOp, Instruction, Operand, SourceLoc, WidthHint,
+};
+pub use assembler::{
+    Assembler, LayoutBuilder, LayoutOutput, SectionInfo, preprocess_and_parse,
+    preprocess_and_parse_with_origin,
+};
 use std::collections::HashMap;
 pub use utils::DataChunk;
 
@@ -91,7 +130,16 @@ pub struct SymbolTable {
 pub struct Inclusions(pub std::collections::HashMap<String, Vec<u8>>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LdastaError {
+pub enum LdastaErrorKind {
+    SyntaxError {
+        message: String,
+    },
+    PreprocessorError {
+        message: String,
+    },
+    TableNotFound {
+        name: String,
+    },
     BranchOutOfRange {
         pc: usize,
         delta: i32,
@@ -160,9 +208,12 @@ pub enum LdastaError {
     },
 }
 
-impl std::fmt::Display for LdastaError {
+impl std::fmt::Display for LdastaErrorKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::SyntaxError { message } => write!(f, "Syntax error: {}", message),
+            Self::PreprocessorError { message } => write!(f, "Preprocessor error: {}", message),
+            Self::TableNotFound { name } => write!(f, "Data table not found: {}", name),
             Self::BranchOutOfRange { pc, delta } => write!(
                 f,
                 "Relative branch out of range at ${:04X} (delta: {})",
@@ -253,6 +304,61 @@ impl std::fmt::Display for LdastaError {
                 write!(f, "Duplicate label '{}' in the same scope", name)
             }
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LdastaError {
+    pub kind: LdastaErrorKind,
+    pub loc: Option<SourceLoc>,
+    pub section: Option<String>,
+}
+
+impl LdastaError {
+    pub fn new(kind: LdastaErrorKind) -> Self {
+        Self {
+            kind,
+            loc: None,
+            section: None,
+        }
+    }
+
+    pub fn with_loc(mut self, loc: SourceLoc) -> Self {
+        self.loc = Some(loc);
+        self
+    }
+
+    pub(crate) fn with_loc_opt(mut self, loc: Option<SourceLoc>) -> Self {
+        if self.loc.is_none() {
+            self.loc = loc;
+        }
+        self
+    }
+
+    pub fn with_section(mut self, name: impl Into<String>) -> Self {
+        if self.section.is_none() {
+            self.section = Some(name.into());
+        }
+        self
+    }
+}
+
+impl std::fmt::Display for LdastaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(ref sec) = self.section {
+            write!(f, "[section '{}'] ", sec)?;
+        }
+        if let Some(ref loc) = self.loc {
+            write!(f, "{}:{} (line {}): ", loc.origin, loc.line, loc.line)?;
+        }
+        write!(f, "{}", self.kind)?;
+        if let Some(ref loc) = self.loc {
+            let trimmed = loc.snippet.trim();
+            if !trimmed.is_empty() {
+                write!(f, " | {}", trimmed)?;
+            }
+        }
+        Ok(())
     }
 }
 

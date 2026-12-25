@@ -11,7 +11,7 @@ fn asmtest() {
     let mut st = SymbolTable::new();
     st.set_label("q", 23);
 
-    let ai = preprocess_and_parse(src, &st);
+    let ai = preprocess_and_parse(src, &st).unwrap();
 
     let assembled = Assembler::new().with_values(&st).assemble(0x080d, &ai);
 
@@ -36,7 +36,7 @@ fn smol() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/simple.asm");
     let src = std::fs::read_to_string(path).unwrap();
     let st = SymbolTable::new();
-    let ai = preprocess_and_parse(&src, &st);
+    let ai = preprocess_and_parse(&src, &st).unwrap();
     let assembled = Assembler::new()
         .with_values(&st)
         .assemble(0x0800, &ai)
@@ -53,20 +53,20 @@ fn test_lo_hi_byte_assembler() {
     let st = SymbolTable::new();
 
     // lda#<$1234 should produce the same asm as lda#$34
-    let ai_lo = preprocess_and_parse("lda#<$1234", &st);
+    let ai_lo = preprocess_and_parse("lda#<$1234", &st).unwrap();
     let assembled_lo = Assembler::new().assemble(0x0800, &ai_lo).unwrap();
 
-    let ai_expected_lo = preprocess_and_parse("lda#$34", &st);
+    let ai_expected_lo = preprocess_and_parse("lda#$34", &st).unwrap();
     let assembled_expected_lo = Assembler::new().assemble(0x0800, &ai_expected_lo).unwrap();
 
     assert_eq!(assembled_lo.data, assembled_expected_lo.data);
     assert_eq!(assembled_lo.data, vec![0xa9, 0x34]);
 
     // > should evaluate to the high byte ($12)
-    let ai_hi = preprocess_and_parse("lda#>$1234", &st);
+    let ai_hi = preprocess_and_parse("lda#>$1234", &st).unwrap();
     let assembled_hi = Assembler::new().assemble(0x0800, &ai_hi).unwrap();
 
-    let ai_expected_hi = preprocess_and_parse("lda#$12", &st);
+    let ai_expected_hi = preprocess_and_parse("lda#$12", &st).unwrap();
     let assembled_expected_hi = Assembler::new().assemble(0x0800, &ai_expected_hi).unwrap();
 
     assert_eq!(assembled_hi.data, assembled_expected_hi.data);
@@ -83,7 +83,7 @@ fn test_lo_hi_byte_with_labels_and_expressions() {
         "target = $5678\n"
     );
     let st = SymbolTable::new();
-    let ai = preprocess_and_parse(src, &st);
+    let ai = preprocess_and_parse(src, &st).unwrap();
     let assembled = Assembler::new().assemble(0x0800, &ai).unwrap();
     // lda #$78 (a9 78), ldx #$56 (a2 56), rts (60)
     assert_eq!(assembled.data, vec![0xa9, 0x78, 0xa2, 0x56, 0x60]);
@@ -98,39 +98,39 @@ fn test_enhancements_assembler() {
     let st = SymbolTable::new();
 
     // Binary literals
-    let ai_bin = preprocess_and_parse("lda #%10100101\n ldx #%1100_1010", &st);
+    let ai_bin = preprocess_and_parse("lda #%10100101\n ldx #%1100_1010", &st).unwrap();
     let res_bin = Assembler::new().assemble(0x0800, &ai_bin).unwrap();
     assert_eq!(res_bin.data, vec![0xa9, 0xa5, 0xa2, 0xca]);
 
     // Operators and precedence
-    let ai_ops = preprocess_and_parse("lda #(2 + 3 * 4)\n ldx #(1 + 2 << 3)", &st);
+    let ai_ops = preprocess_and_parse("lda #(2 + 3 * 4)\n ldx #(1 + 2 << 3)", &st).unwrap();
     let res_ops = Assembler::new().assemble(0x0800, &ai_ops).unwrap();
     assert_eq!(res_ops.data, vec![0xa9, 14, 0xa2, 24]);
 
     // Disambiguation of * and %
-    let ai_dis = preprocess_and_parse("lda #(%1010 % 3)\n ldx #(%1100 & %1010)", &st);
+    let ai_dis = preprocess_and_parse("lda #(%1010 % 3)\n ldx #(%1100 & %1010)", &st).unwrap();
     let res_dis = Assembler::new().assemble(0x0800, &ai_dis).unwrap();
     assert_eq!(res_dis.data, vec![0xa9, 1, 0xa2, 8]);
 
     // Current PC * in instructions
-    let ai_pc = preprocess_and_parse("jmp *+4\n rts", &st);
+    let ai_pc = preprocess_and_parse("jmp *+4\n rts", &st).unwrap();
     let res_pc = Assembler::new().assemble(0x0800, &ai_pc).unwrap();
     assert_eq!(res_pc.data, vec![0x4c, 0x04, 0x08, 0x60]);
 
     // Indirect JMP
-    let ai_jmp = preprocess_and_parse("jmp ($ac00)", &st);
+    let ai_jmp = preprocess_and_parse("jmp ($ac00)", &st).unwrap();
     let res_jmp = Assembler::new().assemble(0x0800, &ai_jmp).unwrap();
     assert_eq!(res_jmp.data, vec![0x6c, 0x00, 0xac]);
 
     // Invalid indirect addressing
-    let ai_inv = preprocess_and_parse("lda ($ac00)", &st);
-    let res_inv = Assembler::new().assemble(0x0800, &ai_inv);
-    assert_eq!(res_inv, Err(crate::LdastaError::InvalidAddressingMode));
+    let ai_inv = preprocess_and_parse("lda ($ac00)", &st).unwrap();
+    let res_inv = Assembler::new().assemble(0x0800, &ai_inv).unwrap_err();
+    assert_eq!(res_inv.kind, crate::LdastaErrorKind::InvalidAddressingMode);
 
     // Division by zero in assembler
-    let ai_div = preprocess_and_parse("lda #10 / 0", &st);
-    let res_div = Assembler::new().assemble(0x0800, &ai_div);
-    assert_eq!(res_div, Err(crate::LdastaError::DivisionByZero));
+    let ai_div = preprocess_and_parse("lda #10 / 0", &st).unwrap();
+    let res_div = Assembler::new().assemble(0x0800, &ai_div).unwrap_err();
+    assert_eq!(res_div.kind, crate::LdastaErrorKind::DivisionByZero);
 
     // asm! macro tests
     let asm_res = crate::asm!(0x0800, "jmp ($ac00)").unwrap();
@@ -144,20 +144,20 @@ fn test_enhancements_assembler() {
 fn test_byte_directive() {
     let st = SymbolTable::new();
     let src = concat!("label = $1234\n", ".byt $04, 3, <label, >label\n");
-    let ai = preprocess_and_parse(src, &st);
+    let ai = preprocess_and_parse(src, &st).unwrap();
     let assembled = Assembler::new().assemble(0x0800, &ai).unwrap();
     assert_eq!(assembled.data, vec![0x04, 0x03, 0x34, 0x12]);
 
     // Out-of-range (> 255) error handling
     let src_err = ".byt $04, 300\n";
-    let ai_err = preprocess_and_parse(src_err, &st);
-    let res_err = Assembler::new().assemble(0x0800, &ai_err);
+    let ai_err = preprocess_and_parse(src_err, &st).unwrap();
+    let res_err = Assembler::new().assemble(0x0800, &ai_err).unwrap_err();
     assert_eq!(
-        res_err,
-        Err(crate::LdastaError::ByteOutOfRange {
+        res_err.kind,
+        crate::LdastaErrorKind::ByteOutOfRange {
             pc: 0x0801,
             value: 300
-        })
+        }
     );
 
     // asm! macro
@@ -170,18 +170,18 @@ fn test_res_directive() {
     let st = SymbolTable::new();
 
     // .res with fill byte
-    let ai1 = preprocess_and_parse(".res 4, $80", &st);
+    let ai1 = preprocess_and_parse(".res 4, $80", &st).unwrap();
     let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
     assert_eq!(res1.data, vec![0x80, 0x80, 0x80, 0x80]);
 
     // .res without fill byte (default 0)
-    let ai2 = preprocess_and_parse(".res 3", &st);
+    let ai2 = preprocess_and_parse(".res 3", &st).unwrap();
     let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
     assert_eq!(res2.data, vec![0, 0, 0]);
 
     // .res *-relative count
     let src3 = concat!("lda #1\n", "lda #2\n", ".res $0810 - *, $ea\n", "rts\n");
-    let ai3 = preprocess_and_parse(src3, &st);
+    let ai3 = preprocess_and_parse(src3, &st).unwrap();
     let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap();
     // 0x0800: lda #1 (a9 01)
     // 0x0802: lda #2 (a9 02)
@@ -193,14 +193,14 @@ fn test_res_directive() {
     assert_eq!(res3.data[16], 0x60);
 
     // .res fill > 255 error
-    let ai_err = preprocess_and_parse(".res 4, 300", &st);
-    let res_err = Assembler::new().assemble(0x0800, &ai_err);
+    let ai_err = preprocess_and_parse(".res 4, 300", &st).unwrap();
+    let res_err = Assembler::new().assemble(0x0800, &ai_err).unwrap_err();
     assert_eq!(
-        res_err,
-        Err(crate::LdastaError::ByteOutOfRange {
+        res_err.kind,
+        crate::LdastaErrorKind::ByteOutOfRange {
             pc: 0x0800,
             value: 300
-        })
+        }
     );
 
     // asm! macro
@@ -213,28 +213,28 @@ fn test_org_directive() {
     let st = SymbolTable::new();
 
     // .org $c000 at start of program (setting chunk.addr without zero-padding from sa)
-    let ai1 = preprocess_and_parse(".org $c000\n lda #$10\n rts", &st);
+    let ai1 = preprocess_and_parse(".org $c000\n lda #$10\n rts", &st).unwrap();
     let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
     assert_eq!(res1.addr, 0xc000);
     assert_eq!(res1.data, vec![0xa9, 0x10, 0x60]);
 
     // mid-program forward jump (zero-padding the gap)
     let src2 = concat!("lda #1\n", ".org $0805\n", "rts\n");
-    let ai2 = preprocess_and_parse(src2, &st);
+    let ai2 = preprocess_and_parse(src2, &st).unwrap();
     let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
     assert_eq!(res2.addr, 0x0800);
     assert_eq!(res2.data, vec![0xa9, 0x01, 0x00, 0x00, 0x00, 0x60]);
 
     // backwards jump returning OriginBackwards
     let src3 = concat!("lda #1\n", "lda #2\n", ".org $0801\n");
-    let ai3 = preprocess_and_parse(src3, &st);
-    let res3 = Assembler::new().assemble(0x0800, &ai3);
+    let ai3 = preprocess_and_parse(src3, &st).unwrap();
+    let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap_err();
     assert_eq!(
-        res3,
-        Err(crate::LdastaError::OriginBackwards {
+        res3.kind,
+        crate::LdastaErrorKind::OriginBackwards {
             pc: 0x0804,
             target: 0x0801
-        })
+        }
     );
 
     // asm! macro with .org
@@ -249,7 +249,7 @@ fn test_align_directive() {
 
     // unaligned padding
     let src1 = concat!("lda #1\n", ".align 4\n", "rts\n");
-    let ai1 = preprocess_and_parse(src1, &st);
+    let ai1 = preprocess_and_parse(src1, &st).unwrap();
     let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
     // 0x0800: lda #1 (a9 01 - 2 bytes)
     // pad to 0x0804: 2 zeroes
@@ -258,36 +258,36 @@ fn test_align_directive() {
 
     // unaligned padding with custom fill
     let src2 = concat!("lda #1\n", ".align 4, $ea\n", "rts\n");
-    let ai2 = preprocess_and_parse(src2, &st);
+    let ai2 = preprocess_and_parse(src2, &st).unwrap();
     let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
     assert_eq!(res2.data, vec![0xa9, 0x01, 0xea, 0xea, 0x60]);
 
     // already aligned (0 bytes emitted)
     let src3 = concat!(".align 256\n", "rts\n");
-    let ai3 = preprocess_and_parse(src3, &st);
+    let ai3 = preprocess_and_parse(src3, &st).unwrap();
     let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap();
     assert_eq!(res3.data, vec![0x60]);
 
     // error on align 0
-    let ai_err = preprocess_and_parse(".align 0", &st);
-    let res_err = Assembler::new().assemble(0x0800, &ai_err);
+    let ai_err = preprocess_and_parse(".align 0", &st).unwrap();
+    let res_err = Assembler::new().assemble(0x0800, &ai_err).unwrap_err();
     assert_eq!(
-        res_err,
-        Err(crate::LdastaError::InvalidAlignment {
+        res_err.kind,
+        crate::LdastaErrorKind::InvalidAlignment {
             pc: 0x0800,
             boundary: 0
-        })
+        }
     );
 
     // error on align fill > 255
-    let ai_fill_err = preprocess_and_parse(".align 4, 300", &st);
-    let res_fill_err = Assembler::new().assemble(0x0800, &ai_fill_err);
+    let ai_fill_err = preprocess_and_parse(".align 4, 300", &st).unwrap();
+    let res_fill_err = Assembler::new().assemble(0x0800, &ai_fill_err).unwrap_err();
     assert_eq!(
-        res_fill_err,
-        Err(crate::LdastaError::ByteOutOfRange {
+        res_fill_err.kind,
+        crate::LdastaErrorKind::ByteOutOfRange {
             pc: 0x0800,
             value: 300
-        })
+        }
     );
 
     // asm! macro
@@ -308,7 +308,7 @@ fn test_assert_directive() {
         "    rts\n",
         "target = $0850\n"
     );
-    let ai_pass = preprocess_and_parse(src_pass, &st);
+    let ai_pass = preprocess_and_parse(src_pass, &st).unwrap();
     let res_pass = Assembler::new().assemble(0x0800, &ai_pass).unwrap();
     assert_eq!(res_pass.data, vec![0xa9, 0x01, 0x60]);
 
@@ -319,14 +319,14 @@ fn test_assert_directive() {
         "    rts\n",
         "target = $0900\n"
     );
-    let ai_fail_msg = preprocess_and_parse(src_fail_msg, &st);
-    let res_fail_msg = Assembler::new().assemble(0x0800, &ai_fail_msg);
+    let ai_fail_msg = preprocess_and_parse(src_fail_msg, &st).unwrap();
+    let res_fail_msg = Assembler::new().assemble(0x0800, &ai_fail_msg).unwrap_err();
     assert_eq!(
-        res_fail_msg,
-        Err(crate::LdastaError::AssertionFailed {
+        res_fail_msg.kind,
+        crate::LdastaErrorKind::AssertionFailed {
             pc: 0x0800,
             msg: "page crossing".to_string()
-        })
+        }
     );
 
     // Failing assertion with default message
@@ -335,14 +335,14 @@ fn test_assert_directive() {
         "    .res 130\n",
         "    .assert (* - start) <= 128\n"
     );
-    let ai_fail_def = preprocess_and_parse(src_fail_def, &st);
-    let res_fail_def = Assembler::new().assemble(0x0800, &ai_fail_def);
+    let ai_fail_def = preprocess_and_parse(src_fail_def, &st).unwrap();
+    let res_fail_def = Assembler::new().assemble(0x0800, &ai_fail_def).unwrap_err();
     assert_eq!(
-        res_fail_def,
-        Err(crate::LdastaError::AssertionFailed {
+        res_fail_def.kind,
+        crate::LdastaErrorKind::AssertionFailed {
             pc: 0x0882,
             msg: "Assertion failed: 130 <= 128".to_string()
-        })
+        }
     );
 
     // Comparison operators in assertions
@@ -354,7 +354,7 @@ fn test_assert_directive() {
         ".assert 6 > 5\n",
         ".assert 5 >= 5\n"
     );
-    let ai_ops = preprocess_and_parse(op_src, &st);
+    let ai_ops = preprocess_and_parse(op_src, &st).unwrap();
     assert!(Assembler::new().assemble(0x0800, &ai_ops).is_ok());
 
     // asm! macro
@@ -367,34 +367,34 @@ fn test_width_hints_parsing_and_self_modifying() {
     let st = SymbolTable::new();
 
     // lda.w $0000 -> [0xad, 0x00, 0x00]
-    let ai1 = preprocess_and_parse("lda.w $0000\n rts", &st);
+    let ai1 = preprocess_and_parse("lda.w $0000\n rts", &st).unwrap();
     let res1 = Assembler::new().assemble(0x0800, &ai1).unwrap();
     assert_eq!(res1.data, vec![0xad, 0x00, 0x00, 0x60]);
 
     // sta.w $00,x -> [0x9d, 0x00, 0x00]
-    let ai2 = preprocess_and_parse("sta.w $00,x\n rts", &st);
+    let ai2 = preprocess_and_parse("sta.w $00,x\n rts", &st).unwrap();
     let res2 = Assembler::new().assemble(0x0800, &ai2).unwrap();
     assert_eq!(res2.data, vec![0x9d, 0x00, 0x00, 0x60]);
 
     // lda.w $05,y -> [0xb9, 0x05, 0x00]
-    let ai3 = preprocess_and_parse("lda.w $05,y\n rts", &st);
+    let ai3 = preprocess_and_parse("lda.w $05,y\n rts", &st).unwrap();
     let res3 = Assembler::new().assemble(0x0800, &ai3).unwrap();
     assert_eq!(res3.data, vec![0xb9, 0x05, 0x00, 0x60]);
 
     // ldx.w $10,y -> [0xbe, 0x10, 0x00]
-    let ai4 = preprocess_and_parse("ldx.w $10,y\n rts", &st);
+    let ai4 = preprocess_and_parse("ldx.w $10,y\n rts", &st).unwrap();
     let res4 = Assembler::new().assemble(0x0800, &ai4).unwrap();
     assert_eq!(res4.data, vec![0xbe, 0x10, 0x00, 0x60]);
 
     // Case-insensitivity: LDA.W $00
-    let ai5 = preprocess_and_parse("LDA.W $00\n RTS", &st);
+    let ai5 = preprocess_and_parse("LDA.W $00\n RTS", &st).unwrap();
     let res5 = Assembler::new().assemble(0x0800, &ai5).unwrap();
     assert_eq!(res5.data, vec![0xad, 0x00, 0x00, 0x60]);
 
     // ldx.z zp,y -> [0xb6, 0x02]
     let mut st_zp = SymbolTable::new();
     st_zp.set_label("zp", 0x02);
-    let ai6 = preprocess_and_parse("ldx.z zp,y\n rts", &st_zp);
+    let ai6 = preprocess_and_parse("ldx.z zp,y\n rts", &st_zp).unwrap();
     let res6 = Assembler::new()
         .with_values(&st_zp)
         .assemble(0x0800, &ai6)
@@ -417,7 +417,7 @@ fn test_width_hints_forward_ref_stability() {
         "    rts\n",
         "fwd_zp = $42\n"
     );
-    let ai = preprocess_and_parse(src, &st);
+    let ai = preprocess_and_parse(src, &st).unwrap();
     let res = Assembler::new().assemble(0x0800, &ai).unwrap();
     assert_eq!(res.data, vec![0xa5, 0x42, 0x60]);
 
@@ -428,14 +428,14 @@ fn test_width_hints_forward_ref_stability() {
         "    rts\n",
         "fwd_zp = $0200\n"
     );
-    let ai_err = preprocess_and_parse(src_err, &st);
-    let res_err = Assembler::new().assemble(0x0800, &ai_err);
+    let ai_err = preprocess_and_parse(src_err, &st).unwrap();
+    let res_err = Assembler::new().assemble(0x0800, &ai_err).unwrap_err();
     assert_eq!(
-        res_err,
-        Err(crate::LdastaError::ByteOutOfRange {
+        res_err.kind,
+        crate::LdastaErrorKind::ByteOutOfRange {
             pc: 0x0800,
             value: 0x0200,
-        })
+        }
     );
 }
 
@@ -444,73 +444,73 @@ fn test_width_hints_invalid_combinations() {
     let st = SymbolTable::new();
 
     // inx.z -> InvalidAddressingMode (Implicit with .z)
-    let ai1 = preprocess_and_parse("inx.z", &st);
+    let ai1 = preprocess_and_parse("inx.z", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai1),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai1).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // inx.w -> InvalidAddressingMode (Implicit with .w)
-    let ai1w = preprocess_and_parse("inx.w", &st);
+    let ai1w = preprocess_and_parse("inx.w", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai1w),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai1w).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // lda.w #$10 -> InvalidAddressingMode (Immediate with .w)
-    let ai2 = preprocess_and_parse("lda.w #$10", &st);
+    let ai2 = preprocess_and_parse("lda.w #$10", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai2),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai2).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // lda.z #$10 -> InvalidAddressingMode (Immediate with .z)
-    let ai2z = preprocess_and_parse("lda.z #$10", &st);
+    let ai2z = preprocess_and_parse("lda.z #$10", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai2z),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai2z).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // bne.w target -> InvalidAddressingMode (Relative branch with .w)
-    let ai3 = preprocess_and_parse("bne.w target\n target: rts", &st);
+    let ai3 = preprocess_and_parse("bne.w target\n target: rts", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai3),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai3).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // bne.z target -> InvalidAddressingMode (Relative branch with .z)
-    let ai3z = preprocess_and_parse("bne.z target\n target: rts", &st);
+    let ai3z = preprocess_and_parse("bne.z target\n target: rts", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai3z),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai3z).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // lda.z ($10),y -> InvalidAddressingMode (IndirectIndexed with .z)
-    let ai4 = preprocess_and_parse("lda.z ($10),y", &st);
+    let ai4 = preprocess_and_parse("lda.z ($10),y", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai4),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai4).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // jmp.z $0010 -> InvalidAddressingMode (JMP has no ZP mode)
-    let ai5 = preprocess_and_parse("jmp.z $0010", &st);
+    let ai5 = preprocess_and_parse("jmp.z $0010", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai5),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai5).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // stx.w $10,y -> InvalidAddressingMode (STX has no ABY mode)
-    let ai6 = preprocess_and_parse("stx.w $10,y", &st);
+    let ai6 = preprocess_and_parse("stx.w $10,y", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai6),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai6).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 
     // sta.z $10,y -> InvalidAddressingMode (STA has no ZPY mode)
-    let ai7 = preprocess_and_parse("sta.z $10,y", &st);
+    let ai7 = preprocess_and_parse("sta.z $10,y", &st).unwrap();
     assert_eq!(
-        Assembler::new().assemble(0x0800, &ai7),
-        Err(crate::LdastaError::InvalidAddressingMode)
+        Assembler::new().assemble(0x0800, &ai7).unwrap_err().kind,
+        crate::LdastaErrorKind::InvalidAddressingMode
     );
 }
 
@@ -539,11 +539,11 @@ fn test_undefined_symbol_errors() {
     ];
 
     for (src, expected_sym) in cases {
-        let ai = preprocess_and_parse(src, &st);
-        let res = Assembler::new().assemble(0x0800, &ai);
+        let ai = preprocess_and_parse(src, &st).unwrap();
+        let res = Assembler::new().assemble(0x0800, &ai).unwrap_err();
         assert_eq!(
-            res,
-            Err(crate::LdastaError::LabelNotFound(expected_sym.to_string())),
+            res.kind,
+            crate::LdastaErrorKind::LabelNotFound(expected_sym.to_string()),
             "expected LabelNotFound({:?}) for:\n{}",
             expected_sym,
             src
@@ -558,7 +558,7 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
     // Division by a forward-defined constant must not fail with DivisionByZero on pass 0
     let div_src = concat!("lda #(100 / divisor)\n", "rts\n", "divisor = 5\n");
     let div_res = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(div_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(div_src, &st).unwrap())
         .unwrap();
     assert_eq!(div_res.data, vec![0xa9, 20, 0x60]);
 
@@ -571,7 +571,7 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
         "fill_byte = $ea\n"
     );
     let align_res = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(align_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(align_src, &st).unwrap())
         .unwrap();
     assert_eq!(align_res.data, vec![0xa9, 0x01, 0xea, 0xea, 0x60]);
 
@@ -584,7 +584,7 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
         "table_addr = $0805\n"
     );
     let org_mid_res = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(org_mid_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(org_mid_src, &st).unwrap())
         .unwrap();
     assert_eq!(org_mid_res.addr, 0x0800);
     assert_eq!(org_mid_res.data, vec![0xa9, 0x01, 0x00, 0x00, 0x00, 0x42]);
@@ -598,7 +598,7 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
         "start_addr = $c000\n"
     );
     let org_start_res = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(org_start_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(org_start_src, &st).unwrap())
         .unwrap();
     assert_eq!(org_start_res.addr, 0xc000);
     assert_eq!(org_start_res.data, vec![0xa9, 0x10, 0x60]);
@@ -607,7 +607,7 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
     // .byt with forward difference must not fail with ByteOutOfRange on pass 0
     let byt_src = concat!("start:\n", ".byt end - start\n", "lda #$42\n", "end:\n");
     let byt_res = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(byt_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(byt_src, &st).unwrap())
         .unwrap();
     assert_eq!(byt_res.data, vec![0x03, 0xa9, 0x42]);
 
@@ -619,7 +619,7 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
         "end_addr = $0806\n"
     );
     let res_out = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(res_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(res_src, &st).unwrap())
         .unwrap();
     assert_eq!(res_out.data, vec![0xa9, 0x01, 0xea, 0xea, 0xea, 0xea, 0x60]);
 
@@ -634,7 +634,7 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
         "c = $10\n"
     );
     let chain_res = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(chain_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(chain_src, &st).unwrap())
         .unwrap();
     // jmp $0805 (4c 05 08), lda $12 (a5 12), rts (60)
     assert_eq!(chain_res.data, vec![0x4c, 0x05, 0x08, 0xa5, 0x12, 0x60]);
@@ -650,19 +650,21 @@ fn test_forward_references_avoid_zero_placeholder_traps() {
         "fwd_zp = $10\n"
     );
     let branch_ok_res = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(branch_ok_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(branch_ok_src, &st).unwrap())
         .unwrap();
     assert_eq!(&branch_ok_res.data[0..4], &[0xf0, 127, 0xa5, 0x10]);
 
     // Truly out-of-range relative branch still errors with BranchOutOfRange
     let branch_err_src = concat!("beq target\n", ".res 128\n", "target:\n", "rts\n");
-    let branch_err = Assembler::new().assemble(0x0800, &preprocess_and_parse(branch_err_src, &st));
+    let branch_err = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(branch_err_src, &st).unwrap())
+        .unwrap_err();
     assert_eq!(
-        branch_err,
-        Err(crate::LdastaError::BranchOutOfRange {
+        branch_err.kind,
+        crate::LdastaErrorKind::BranchOutOfRange {
             pc: 0x0801,
             delta: 128,
-        })
+        }
     );
 }
 
@@ -689,7 +691,7 @@ fn test_nested_and_sibling_scopes_no_collision() {
         ".)\n",
     );
 
-    let items = preprocess_and_parse(src, &st);
+    let items = preprocess_and_parse(src, &st).unwrap();
     let chunk = Assembler::new().assemble(0x0800, &items).unwrap();
 
     // Layout:
@@ -716,10 +718,12 @@ fn test_nested_and_sibling_scopes_no_collision() {
         ".)\n",
         "    jmp inner_only\n"
     );
-    let leak_err = Assembler::new().assemble(0x0800, &preprocess_and_parse(leak_src, &st));
+    let leak_err = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(leak_src, &st).unwrap())
+        .unwrap_err();
     assert_eq!(
-        leak_err,
-        Err(crate::LdastaError::LabelNotFound("inner_only".to_string()))
+        leak_err.kind,
+        crate::LdastaErrorKind::LabelNotFound("inner_only".to_string())
     );
 }
 
@@ -751,7 +755,7 @@ fn test_parent_scope_at_references_and_definitions() {
         "    lda #root_const\n",
     );
 
-    let items = preprocess_and_parse(src, &st);
+    let items = preprocess_and_parse(src, &st).unwrap();
     let chunk = Assembler::new().assemble(0x0800, &items).unwrap();
 
     // $0800: foo (root): inx (e8)
@@ -784,10 +788,12 @@ fn test_parent_scope_at_references_and_definitions() {
         ".)\n",
         "lda #wop\n"
     );
-    let wop_err = Assembler::new().assemble(0x0800, &preprocess_and_parse(wop_not_root_src, &st));
+    let wop_err = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(wop_not_root_src, &st).unwrap())
+        .unwrap_err();
     assert_eq!(
-        wop_err,
-        Err(crate::LdastaError::LabelNotFound("wop".to_string()))
+        wop_err.kind,
+        crate::LdastaErrorKind::LabelNotFound("wop".to_string())
     );
 
     // @sym looks up strictly at target scope (depth - 1) and does not walk further outward
@@ -799,11 +805,15 @@ fn test_parent_scope_at_references_and_definitions() {
         "    .)\n",
         ".)\n",
     );
-    let strict_err =
-        Assembler::new().assemble(0x0800, &preprocess_and_parse(strict_parent_src, &st));
+    let strict_err = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse(strict_parent_src, &st).unwrap(),
+        )
+        .unwrap_err();
     assert_eq!(
-        strict_err,
-        Err(crate::LdastaError::LabelNotFound("@root_only".to_string()))
+        strict_err.kind,
+        crate::LdastaErrorKind::LabelNotFound("@root_only".to_string())
     );
 
     // Unqualified and @@ references both find root_only from depth 2
@@ -817,7 +827,7 @@ fn test_parent_scope_at_references_and_definitions() {
         ".)\n",
     );
     let ok_parent = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(ok_parent_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(ok_parent_src, &st).unwrap())
         .unwrap();
     assert_eq!(ok_parent.data, vec![0xa9, 0x42, 0xa9, 0x42]);
 }
@@ -835,7 +845,7 @@ fn test_forward_referenced_inner_shadowing() {
         ".)\n",
         "    lda bar\n",
     );
-    let items = preprocess_and_parse(src, &st);
+    let items = preprocess_and_parse(src, &st).unwrap();
 
     // Verify pass 0 itself does NOT leak to outer bar = $1234
     let mut asm_p0 = Assembler::new();
@@ -868,7 +878,7 @@ fn test_forward_referenced_inner_shadowing() {
         "    lda bar\n",
     );
     let zp_chunk = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(zp_shadow_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(zp_shadow_src, &st).unwrap())
         .unwrap();
     assert_eq!(zp_chunk.data, vec![0xa5, 0x20, 0x60, 0xad, 0x34, 0x12]);
 
@@ -884,7 +894,7 @@ fn test_forward_referenced_inner_shadowing() {
         "    lda bar\n",
     );
     let abs_chunk = Assembler::new()
-        .assemble(0x0800, &preprocess_and_parse(abs_shadow_src, &st))
+        .assemble(0x0800, &preprocess_and_parse(abs_shadow_src, &st).unwrap())
         .unwrap();
     assert_eq!(
         abs_chunk.data,
@@ -897,120 +907,152 @@ fn test_scope_errors_and_display() {
     let st = SymbolTable::new();
 
     // UnclosedScope
-    let unclosed = Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n nop", &st));
-    assert_eq!(unclosed, Err(crate::LdastaError::UnclosedScope));
+    let unclosed = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(".(\n nop", &st).unwrap())
+        .unwrap_err();
+    assert_eq!(unclosed.kind, crate::LdastaErrorKind::UnclosedScope);
     assert_eq!(
-        crate::LdastaError::UnclosedScope.to_string(),
+        crate::LdastaError::new(crate::LdastaErrorKind::UnclosedScope).to_string(),
         "Unclosed '.(' scope at end of input"
     );
 
-    let nested_unclosed =
-        Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n .(\n nop\n .)", &st));
-    assert_eq!(nested_unclosed, Err(crate::LdastaError::UnclosedScope));
+    let nested_unclosed = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse(".(\n .(\n nop\n .)", &st).unwrap(),
+        )
+        .unwrap_err();
+    assert_eq!(nested_unclosed.kind, crate::LdastaErrorKind::UnclosedScope);
 
     // UnexpectedScopeClose
-    let unexpected = Assembler::new().assemble(0x0800, &preprocess_and_parse(".)", &st));
-    assert_eq!(unexpected, Err(crate::LdastaError::UnexpectedScopeClose));
+    let unexpected = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse(".)", &st).unwrap())
+        .unwrap_err();
+    assert_eq!(unexpected.kind, crate::LdastaErrorKind::UnexpectedScopeClose);
     assert_eq!(
-        crate::LdastaError::UnexpectedScopeClose.to_string(),
+        crate::LdastaError::new(crate::LdastaErrorKind::UnexpectedScopeClose).to_string(),
         "Unexpected '.)' with no matching '.('"
     );
 
-    let extra_close =
-        Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n nop\n .)\n .)", &st));
-    assert_eq!(extra_close, Err(crate::LdastaError::UnexpectedScopeClose));
+    let extra_close = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse(".(\n nop\n .)\n .)", &st).unwrap(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        extra_close.kind,
+        crate::LdastaErrorKind::UnexpectedScopeClose
+    );
 
     // ScopeUnderflow in expression, label, and assignment
-    let underflow_expr = Assembler::new().assemble(0x0800, &preprocess_and_parse("lda @foo", &st));
+    let underflow_expr = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse("lda @foo", &st).unwrap())
+        .unwrap_err();
     assert_eq!(
-        underflow_expr,
-        Err(crate::LdastaError::ScopeUnderflow {
+        underflow_expr.kind,
+        crate::LdastaErrorKind::ScopeUnderflow {
             symbol: "@foo".to_string(),
             levels: 1,
             depth: 0,
-        })
+        }
     );
     assert_eq!(
-        underflow_expr.unwrap_err().to_string(),
+        crate::LdastaError::new(underflow_expr.kind.clone()).to_string(),
         "Symbol '@foo' traverses 1 parent scopes, but current scope depth is 0"
     );
 
-    let underflow_nested =
-        Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n jsr @@foo\n .)", &st));
+    let underflow_nested = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse(".(\n jsr @@foo\n .)", &st).unwrap(),
+        )
+        .unwrap_err();
     assert_eq!(
-        underflow_nested,
-        Err(crate::LdastaError::ScopeUnderflow {
+        underflow_nested.kind,
+        crate::LdastaErrorKind::ScopeUnderflow {
             symbol: "@@foo".to_string(),
             levels: 2,
             depth: 1,
-        })
+        }
     );
 
-    let underflow_label =
-        Assembler::new().assemble(0x0800, &preprocess_and_parse("@bad:\n rts", &st));
+    let underflow_label = Assembler::new()
+        .assemble(0x0800, &preprocess_and_parse("@bad:\n rts", &st).unwrap())
+        .unwrap_err();
     assert_eq!(
-        underflow_label,
-        Err(crate::LdastaError::ScopeUnderflow {
+        underflow_label.kind,
+        crate::LdastaErrorKind::ScopeUnderflow {
             symbol: "@bad".to_string(),
             levels: 1,
             depth: 0,
-        })
+        }
     );
 
-    let underflow_assign =
-        Assembler::new().assemble(0x0800, &preprocess_and_parse(".(\n @@bad = 1\n .)", &st));
+    let underflow_assign = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse(".(\n @@bad = 1\n .)", &st).unwrap(),
+        )
+        .unwrap_err();
     assert_eq!(
-        underflow_assign,
-        Err(crate::LdastaError::ScopeUnderflow {
+        underflow_assign.kind,
+        crate::LdastaErrorKind::ScopeUnderflow {
             symbol: "@@bad".to_string(),
             levels: 2,
             depth: 1,
-        })
+        }
     );
 
     // DuplicateLabel at root, within a scope, and via @ into parent scope
-    let dup_root = Assembler::new().assemble(
-        0x0800,
-        &preprocess_and_parse("dup:\n nop\n dup:\n rts", &st),
-    );
+    let dup_root = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse("dup:\n nop\n dup:\n rts", &st).unwrap(),
+        )
+        .unwrap_err();
     assert_eq!(
-        dup_root,
-        Err(crate::LdastaError::DuplicateLabel {
+        dup_root.kind,
+        crate::LdastaErrorKind::DuplicateLabel {
             name: "dup".to_string(),
-        })
+        }
     );
     assert_eq!(
-        dup_root.unwrap_err().to_string(),
+        crate::LdastaError::new(dup_root.kind.clone()).to_string(),
         "Duplicate label 'dup' in the same scope"
     );
 
-    let dup_inner = Assembler::new().assemble(
-        0x0800,
-        &preprocess_and_parse(".(\n dup:\n nop\n dup:\n rts\n .)", &st),
-    );
+    let dup_inner = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse(".(\n dup:\n nop\n dup:\n rts\n .)", &st).unwrap(),
+        )
+        .unwrap_err();
     assert_eq!(
-        dup_inner,
-        Err(crate::LdastaError::DuplicateLabel {
+        dup_inner.kind,
+        crate::LdastaErrorKind::DuplicateLabel {
             name: "dup".to_string(),
-        })
+        }
     );
 
-    let dup_via_at = Assembler::new().assemble(
-        0x0800,
-        &preprocess_and_parse("dup:\n nop\n .(\n @dup:\n rts\n .)", &st),
-    );
+    let dup_via_at = Assembler::new()
+        .assemble(
+            0x0800,
+            &preprocess_and_parse("dup:\n nop\n .(\n @dup:\n rts\n .)", &st).unwrap(),
+        )
+        .unwrap_err();
     assert_eq!(
-        dup_via_at,
-        Err(crate::LdastaError::DuplicateLabel {
+        dup_via_at.kind,
+        crate::LdastaErrorKind::DuplicateLabel {
             name: "dup".to_string(),
-        })
+        }
     );
 
     // Constant reassignment in the same scope remains allowed
     let reassign = Assembler::new()
         .assemble(
             0x0800,
-            &preprocess_and_parse("c = 1\n lda #c\n c = 2\n lda #c\n", &st),
+            &preprocess_and_parse("c = 1\n lda #c\n c = 2\n lda #c\n", &st).unwrap(),
         )
         .unwrap();
     assert_eq!(reassign.data, vec![0xa9, 0x01, 0xa9, 0x02]);
@@ -1020,4 +1062,225 @@ fn hexchars(src: &[u8]) -> String {
     src.iter()
         .map(|b| format!("{:02X} ", b))
         .collect::<String>()
+}
+
+#[test]
+fn test_preprocessor_directives_and_errors() {
+    use crate::LdastaErrorKind;
+    use crate::assembler::preprocess_and_parse_with_origin;
+
+    let mut st = SymbolTable::new();
+    st.set_label("DEFINED_ZERO", 0);
+    st.set_label("TRUTHY", 1);
+
+    // #ifdef, #ifndef, #if, #else, #endif with ; comments on directive lines
+    let src = concat!(
+        "#ifdef DEFINED_ZERO ; defined even though 0\n",
+        "    lda #$01\n",
+        "#else ; should not be taken\n",
+        "    lda #$02\n",
+        "#endif ; end ifdef\n",
+        "#ifndef MISSING\n",
+        "    ldx #$03\n",
+        "#endif\n",
+        "#if DEFINED_ZERO\n",
+        "    ldy #$04\n",
+        "#else\n",
+        "    ldy #$05\n",
+        "#endif\n",
+        "#if TRUTHY\n",
+        "    inx\n",
+        "#endif\n",
+    );
+    let nodes = preprocess_and_parse(src, &st).unwrap();
+    let chunk = Assembler::new().assemble(0x0800, &nodes).unwrap();
+    assert_eq!(
+        chunk.data,
+        vec![0xa9, 0x01, 0xa2, 0x03, 0xa0, 0x05, 0xe8]
+    );
+
+    // Nested #if inside inactive outer #if must stay inactive even across inner #else
+    let nested_src = concat!(
+        "#ifdef MISSING_OUTER\n",
+        "    #ifdef DEFINED_ZERO\n",
+        "        lda #$aa\n",
+        "    #else\n",
+        "        lda #$bb\n",
+        "    #endif\n",
+        "#else\n",
+        "    lda #$cc\n",
+        "#endif\n",
+    );
+    let nested_nodes = preprocess_and_parse(nested_src, &st).unwrap();
+    let nested_chunk = Assembler::new().assemble(0x0800, &nested_nodes).unwrap();
+    assert_eq!(nested_chunk.data, vec![0xa9, 0xcc]);
+
+    // Line numbers preserved across skipped #if blocks
+    let line_num_src = concat!(
+        "#ifdef MISSING\n", // line 1
+        "    lda #$01\n",   // line 2 (skipped)
+        "    lda #$02\n",   // line 3 (skipped)
+        "#endif\n",         // line 4
+        "    lda missing_sym\n", // line 5
+    );
+    let nodes_ln = preprocess_and_parse_with_origin("test.asm", line_num_src, &st).unwrap();
+    let err_ln = Assembler::new().assemble(0x0800, &nodes_ln).unwrap_err();
+    assert_eq!(
+        err_ln.kind,
+        LdastaErrorKind::LabelNotFound("missing_sym".to_string())
+    );
+    let loc_ln = err_ln.loc.as_ref().unwrap();
+    assert_eq!(loc_ln.origin.as_ref(), "test.asm");
+    assert_eq!(loc_ln.line, 5);
+    assert_eq!(loc_ln.snippet.trim(), "lda missing_sym");
+
+    // Malformed preprocessor directives
+    for bad in ["#if", "#ifdef", "#ifndef"] {
+        let err = preprocess_and_parse(bad, &st).unwrap_err();
+        assert!(
+            matches!(err.kind, LdastaErrorKind::PreprocessorError { .. }),
+            "expected PreprocessorError for {:?}, got {:?}",
+            bad,
+            err
+        );
+    }
+
+    let dup_else = preprocess_and_parse("#ifdef TRUTHY\n nop\n#else\n nop\n#else\n#endif", &st)
+        .unwrap_err();
+    assert!(matches!(
+        dup_else.kind,
+        LdastaErrorKind::PreprocessorError { .. }
+    ));
+    assert_eq!(dup_else.loc.as_ref().unwrap().line, 5);
+
+    let unmatched_else = preprocess_and_parse("#else\n#endif", &st).unwrap_err();
+    assert!(matches!(
+        unmatched_else.kind,
+        LdastaErrorKind::PreprocessorError { .. }
+    ));
+    assert_eq!(unmatched_else.loc.as_ref().unwrap().line, 1);
+
+    let unmatched_endif = preprocess_and_parse("nop\n#endif", &st).unwrap_err();
+    assert!(matches!(
+        unmatched_endif.kind,
+        LdastaErrorKind::PreprocessorError { .. }
+    ));
+    assert_eq!(unmatched_endif.loc.as_ref().unwrap().line, 2);
+
+    let unclosed_if = preprocess_and_parse("#ifdef TRUTHY\nnop", &st).unwrap_err();
+    assert!(matches!(
+        unclosed_if.kind,
+        LdastaErrorKind::PreprocessorError { .. }
+    ));
+    assert_eq!(unclosed_if.loc.as_ref().unwrap().line, 1);
+
+    let unknown_dir = preprocess_and_parse("#elif FOO", &st).unwrap_err();
+    assert!(matches!(
+        unknown_dir.kind,
+        LdastaErrorKind::PreprocessorError { .. }
+    ));
+
+    // try_parse_asm! returns Err on preprocessor error
+    assert!(crate::try_parse_asm!("#endif").is_err());
+}
+
+#[test]
+fn test_strict_comment_and_line_parsing() {
+    use crate::LdastaErrorKind;
+    use crate::assembler::parser::parse_lines;
+
+    let st = SymbolTable::new();
+
+    // Standalone // comment rejected
+    let err_standalone = preprocess_and_parse("lda #$01\n// c-style comment\nrts", &st).unwrap_err();
+    assert!(matches!(
+        err_standalone.kind,
+        LdastaErrorKind::SyntaxError { .. }
+    ));
+    let loc1 = err_standalone.loc.as_ref().unwrap();
+    assert_eq!(loc1.origin.as_ref(), "<input>");
+    assert_eq!(loc1.line, 2);
+    assert_eq!(loc1.snippet.as_ref(), "// c-style comment");
+
+    // Trailing // comment rejected
+    let err_trailing_slash = parse_lines(["lda #$01 // bad comment"]).unwrap_err();
+    assert!(matches!(
+        err_trailing_slash.kind,
+        LdastaErrorKind::SyntaxError { .. }
+    ));
+    assert_eq!(err_trailing_slash.loc.as_ref().unwrap().line, 1);
+
+    // Arbitrary trailing garbage rejected
+    let err_garbage = parse_lines(["nop", "lda #$01 junk"]).unwrap_err();
+    assert!(matches!(
+        err_garbage.kind,
+        LdastaErrorKind::SyntaxError { .. }
+    ));
+    let loc2 = err_garbage.loc.as_ref().unwrap();
+    assert_eq!(loc2.line, 2);
+    assert_eq!(loc2.snippet.as_ref(), "lda #$01 junk");
+}
+
+#[test]
+fn test_asm_and_try_parse_asm_error_propagation() {
+    use crate::LdastaErrorKind;
+
+    let err_asm = crate::asm!(0x0800, "lda #$01 // invalid").unwrap_err();
+    assert!(matches!(err_asm.kind, LdastaErrorKind::SyntaxError { .. }));
+    assert!(err_asm.loc.as_ref().unwrap().origin.contains("mod.rs:"));
+
+    let err_try = crate::try_parse_asm!("bogus_opcode_xyz").unwrap_err();
+    assert!(matches!(err_try.kind, LdastaErrorKind::SyntaxError { .. }));
+    assert!(err_try.loc.as_ref().unwrap().origin.contains("mod.rs:"));
+}
+
+#[test]
+#[should_panic(expected = "parse_asm! syntax error at")]
+fn test_parse_asm_panics_on_syntax_error() {
+    let _ = crate::parse_asm!("lda #$01 // invalid");
+}
+
+#[test]
+fn test_error_context_and_display() {
+    use crate::{LayoutBuilder, LdastaErrorKind, SourceLoc};
+    use std::sync::Arc;
+
+    let loc = SourceLoc {
+        origin: Arc::from("main.asm"),
+        line: 42,
+        snippet: Arc::from("    lda missing_lbl"),
+    };
+    let err = crate::LdastaError::new(LdastaErrorKind::LabelNotFound("missing_lbl".to_string()))
+        .with_loc(loc)
+        .with_section("code");
+    assert_eq!(
+        err.to_string(),
+        "[section 'code'] main.asm:42 (line 42): Symbol not found: missing_lbl | lda missing_lbl"
+    );
+
+    // TableNotFound in Assembler and LayoutBuilder
+    let st = SymbolTable::new();
+    let items = crate::assembler::preprocess_and_parse_with_origin(
+        "tbl.asm",
+        "nop\n.include_table missing_tbl",
+        &st,
+    )
+    .unwrap();
+    let tbl_err = LayoutBuilder::new()
+        .section_asm("data", items)
+        .load_fixed(0x2000)
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        tbl_err.kind,
+        LdastaErrorKind::TableNotFound {
+            name: "missing_tbl".to_string(),
+        }
+    );
+    assert_eq!(tbl_err.section.as_deref(), Some("data"));
+    assert_eq!(tbl_err.loc.as_ref().unwrap().line, 2);
+    assert_eq!(
+        tbl_err.to_string(),
+        "[section 'data'] tbl.asm:2 (line 2): Data table not found: missing_tbl | .include_table missing_tbl"
+    );
 }

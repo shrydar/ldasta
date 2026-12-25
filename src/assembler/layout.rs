@@ -1,6 +1,6 @@
 use crate::assembler::Assembler;
 use crate::utils::DataChunk;
-use crate::{Address, Inclusions, Item, LdastaError, SymbolTable};
+use crate::{Address, AsmKind, AsmNode, Inclusions, LdastaError, LdastaErrorKind, SymbolTable};
 use std::collections::{HashMap, VecDeque};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,17 +26,19 @@ impl LayoutOutput {
 
     pub fn merged_chunk(&self, fill: u8) -> Result<DataChunk, LdastaError> {
         if self.chunks.is_empty() {
-            return Err(LdastaError::ParserFailure("No chunks to merge".to_string()));
+            return Err(LdastaError::new(LdastaErrorKind::ParserFailure(
+                "No chunks to merge".to_string(),
+            )));
         }
         let mut data = self.chunks[0].data.clone();
         let start_addr = self.chunks[0].addr;
         for chunk in &self.chunks[1..] {
             let current_end = start_addr + data.len();
             if chunk.addr < current_end {
-                return Err(LdastaError::OriginBackwards {
+                return Err(LdastaError::new(LdastaErrorKind::OriginBackwards {
                     pc: current_end,
                     target: chunk.addr,
-                });
+                }));
             }
             if chunk.addr > current_end {
                 data.resize(data.len() + (chunk.addr - current_end), fill);
@@ -51,7 +53,7 @@ impl LayoutOutput {
 
 #[derive(Clone, Debug)]
 enum SectionKind {
-    Asm(Vec<Item>),
+    Asm(Vec<AsmNode>),
     Bytes(Vec<u8>),
     Reserve(usize),
 }
@@ -125,8 +127,9 @@ impl LayoutBuilder {
     pub fn declare_section(mut self, name: impl Into<String>) -> Self {
         let name_str = name.into();
         if self.find_section(&name_str).is_some() {
-            self.deferred_errors
-                .push(LdastaError::DuplicateSection { name: name_str });
+            self.deferred_errors.push(LdastaError::new(
+                LdastaErrorKind::DuplicateSection { name: name_str },
+            ));
         } else {
             let def = SectionDef {
                 name: name_str,
@@ -143,11 +146,12 @@ impl LayoutBuilder {
         self
     }
 
-    pub fn section_asm(mut self, name: impl Into<String>, items: Vec<Item>) -> Self {
+    pub fn section_asm(mut self, name: impl Into<String>, items: Vec<AsmNode>) -> Self {
         let name_str = name.into();
         if self.find_section(&name_str).is_some() {
-            self.deferred_errors
-                .push(LdastaError::DuplicateSection { name: name_str });
+            self.deferred_errors.push(LdastaError::new(
+                LdastaErrorKind::DuplicateSection { name: name_str },
+            ));
         } else {
             let def = SectionDef {
                 name: name_str,
@@ -164,7 +168,7 @@ impl LayoutBuilder {
         self
     }
 
-    pub fn append_asm(mut self, name: impl Into<String>, items: Vec<Item>) -> Self {
+    pub fn append_asm(mut self, name: impl Into<String>, items: Vec<AsmNode>) -> Self {
         let name_str = name.into();
         if let Some(idx) = self.find_section(&name_str) {
             match self.sections[idx].kind {
@@ -173,8 +177,9 @@ impl LayoutBuilder {
                     self.active_section = Some(idx);
                 }
                 _ => {
-                    self.deferred_errors
-                        .push(LdastaError::IncompatibleSectionAppend { name: name_str });
+                    self.deferred_errors.push(LdastaError::new(
+                        LdastaErrorKind::IncompatibleSectionAppend { name: name_str },
+                    ));
                     self.active_section = Some(idx);
                 }
             }
@@ -197,8 +202,9 @@ impl LayoutBuilder {
     pub fn section_bytes(mut self, name: impl Into<String>, bytes: Vec<u8>) -> Self {
         let name_str = name.into();
         if self.find_section(&name_str).is_some() {
-            self.deferred_errors
-                .push(LdastaError::DuplicateSection { name: name_str });
+            self.deferred_errors.push(LdastaError::new(
+                LdastaErrorKind::DuplicateSection { name: name_str },
+            ));
         } else {
             let def = SectionDef {
                 name: name_str,
@@ -218,8 +224,9 @@ impl LayoutBuilder {
     pub fn reserve(mut self, name: impl Into<String>, size: usize) -> Self {
         let name_str = name.into();
         if self.find_section(&name_str).is_some() {
-            self.deferred_errors
-                .push(LdastaError::DuplicateSection { name: name_str });
+            self.deferred_errors.push(LdastaError::new(
+                LdastaErrorKind::DuplicateSection { name: name_str },
+            ));
         } else {
             let def = SectionDef {
                 name: name_str,
@@ -246,7 +253,10 @@ impl LayoutBuilder {
     pub fn run_aligned(mut self, align: usize) -> Self {
         if align == 0 {
             self.deferred_errors
-                .push(LdastaError::InvalidAlignment { pc: 0, boundary: 0 });
+                .push(LdastaError::new(LdastaErrorKind::InvalidAlignment {
+                    pc: 0,
+                    boundary: 0,
+                }));
         } else if let Some(idx) = self.active_section {
             self.sections[idx].run_align = Some(align);
         }
@@ -294,11 +304,13 @@ impl LayoutBuilder {
         // Reject .org directives inside LayoutBuilder sections
         for sec in &self.sections {
             if let SectionKind::Asm(ref items) = sec.kind {
-                for item in items {
-                    if let Item::Org { .. } = item {
-                        return Err(LdastaError::OrgNotAllowedInSection {
+                for node in items {
+                    if let AsmKind::Org { .. } = node.kind {
+                        return Err(LdastaError::new(LdastaErrorKind::OrgNotAllowedInSection {
                             section: sec.name.clone(),
-                        });
+                        })
+                        .with_section(&sec.name)
+                        .with_loc_opt(node.loc.clone()));
                     }
                 }
             }
@@ -318,14 +330,16 @@ impl LayoutBuilder {
         for (i, sec) in self.sections.iter().enumerate() {
             if let LoadPlacement::After(ref target_name) = sec.load_placement {
                 let target_idx = name_to_idx.get(target_name).copied().ok_or_else(|| {
-                    LdastaError::UnknownSection {
+                    LdastaError::new(LdastaErrorKind::UnknownSection {
                         name: target_name.clone(),
-                    }
+                    })
+                    .with_section(&sec.name)
                 })?;
                 if self.sections[target_idx].no_load {
-                    return Err(LdastaError::MissingSectionAddress {
+                    return Err(LdastaError::new(LdastaErrorKind::MissingSectionAddress {
                         name: target_name.clone(),
-                    });
+                    })
+                    .with_section(&sec.name));
                 }
                 adj[target_idx].push(i);
                 in_degree[i] += 1;
@@ -353,9 +367,10 @@ impl LayoutBuilder {
         if topo_order.len() < self.sections.len() {
             for (i, &deg) in in_degree.iter().enumerate() {
                 if deg > 0 {
-                    return Err(LdastaError::CyclicSectionDependency {
+                    return Err(LdastaError::new(LdastaErrorKind::CyclicSectionDependency {
                         name: self.sections[i].name.clone(),
-                    });
+                    })
+                    .with_section(&self.sections[i].name));
                 }
             }
         }
@@ -364,15 +379,17 @@ impl LayoutBuilder {
         for sec in &self.sections {
             if sec.no_load {
                 if let RunPlacement::InPlace = sec.run_placement {
-                    return Err(LdastaError::MissingSectionAddress {
+                    return Err(LdastaError::new(LdastaErrorKind::MissingSectionAddress {
                         name: sec.name.clone(),
-                    });
+                    })
+                    .with_section(&sec.name));
                 }
             } else if let LoadPlacement::Unspecified = sec.load_placement {
                 if let RunPlacement::InPlace = sec.run_placement {
-                    return Err(LdastaError::MissingSectionAddress {
+                    return Err(LdastaError::new(LdastaErrorKind::MissingSectionAddress {
                         name: sec.name.clone(),
-                    });
+                    })
+                    .with_section(&sec.name));
                 }
             }
         }
@@ -399,7 +416,9 @@ impl LayoutBuilder {
         assembler.reset_scopes();
         for sec in &self.sections {
             if let SectionKind::Asm(items) = &sec.kind {
-                assembler.prescan_items(items)?;
+                assembler
+                    .prescan_items(items)
+                    .map_err(|e| e.with_section(&sec.name))?;
             }
         }
 
@@ -445,7 +464,9 @@ impl LayoutBuilder {
                     SectionKind::Bytes(b) => (b.len(), is_final_pass.then(|| b.clone())),
                     SectionKind::Reserve(r) => (*r, is_final_pass.then(Vec::new)),
                     SectionKind::Asm(items) => {
-                        let res = assembler.assemble_items_pass(run_addr, items, asm_pass)?;
+                        let res = assembler
+                            .assemble_items_pass(run_addr, items, asm_pass)
+                            .map_err(|e| e.with_section(&sec.name))?;
                         (res.len(), is_final_pass.then_some(res))
                     }
                 };
@@ -468,9 +489,9 @@ impl LayoutBuilder {
 
             sizing_step += 1;
             if sizing_step >= MAX_SIZING_PASSES {
-                return Err(LdastaError::LayoutDidNotConverge {
+                return Err(LdastaError::new(LdastaErrorKind::LayoutDidNotConverge {
                     max_passes: MAX_SIZING_PASSES,
-                });
+                }));
             }
             asm_pass = 1;
         }
@@ -496,11 +517,11 @@ impl LayoutBuilder {
                 let sec_load = section_resolved_addrs[&sec.name].0.unwrap();
                 let sec_size = section_sizes[&sec.name];
                 if sec_load < prev_end {
-                    return Err(LdastaError::SectionLoadOverlap {
+                    return Err(LdastaError::new(LdastaErrorKind::SectionLoadOverlap {
                         first: prev_name.clone(),
                         second: sec.name.clone(),
                         addr: sec_load,
-                    });
+                    }));
                 }
                 if sec_load + sec_size > prev_end {
                     prev_end = sec_load + sec_size;
@@ -530,12 +551,12 @@ impl LayoutBuilder {
                     let sec_run = section_resolved_addrs[&sec.name].1;
                     let sec_size = section_sizes[&sec.name];
                     if sec_run < prev_end {
-                        return Err(LdastaError::SectionRunOverlap {
+                        return Err(LdastaError::new(LdastaErrorKind::SectionRunOverlap {
                             phase: phase_name.to_string(),
                             first: prev_name.clone(),
                             second: sec.name.clone(),
                             addr: sec_run,
-                        });
+                        }));
                     }
                     if sec_run + sec_size > prev_end {
                         prev_end = sec_run + sec_size;
@@ -601,9 +622,10 @@ fn resolve_section_addrs(
         if let RunPlacement::Fixed(addr) = sec.run_placement {
             run_addr = addr;
         } else {
-            return Err(LdastaError::MissingSectionAddress {
+            return Err(LdastaError::new(LdastaErrorKind::MissingSectionAddress {
                 name: sec.name.clone(),
-            });
+            })
+            .with_section(&sec.name));
         }
     } else {
         let mut determined_load = None;
@@ -614,8 +636,11 @@ fn resolve_section_addrs(
             LoadPlacement::After(prev_name) => {
                 let (prev_load, _) = resolved[prev_name];
                 let prev_sz = sizes[prev_name];
-                let prev_l = prev_load.ok_or_else(|| LdastaError::MissingSectionAddress {
-                    name: prev_name.clone(),
+                let prev_l = prev_load.ok_or_else(|| {
+                    LdastaError::new(LdastaErrorKind::MissingSectionAddress {
+                        name: prev_name.clone(),
+                    })
+                    .with_section(&sec.name)
                 })?;
                 determined_load = Some(prev_l + prev_sz);
             }
@@ -635,9 +660,10 @@ fn resolve_section_addrs(
                 if let Some(l) = load_addr {
                     run_addr = l;
                 } else {
-                    return Err(LdastaError::MissingSectionAddress {
+                    return Err(LdastaError::new(LdastaErrorKind::MissingSectionAddress {
                         name: sec.name.clone(),
-                    });
+                    })
+                    .with_section(&sec.name));
                 }
             }
         }
@@ -683,8 +709,8 @@ mod tests {
         );
 
         let dummy_st = SymbolTable::new();
-        let init_items = preprocess_and_parse(init_src, &dummy_st);
-        let payload_items = preprocess_and_parse(payload_src, &dummy_st);
+        let init_items = preprocess_and_parse(init_src, &dummy_st).unwrap();
+        let payload_items = preprocess_and_parse(payload_src, &dummy_st).unwrap();
 
         let layout = LayoutBuilder::new()
             .section_asm("init", init_items)
@@ -715,11 +741,11 @@ mod tests {
     #[test]
     fn test_incremental_append_and_declare() {
         let st = SymbolTable::new();
-        let zp_sub1 = preprocess_and_parse("zp_var1: .res 2", &st);
-        let zp_sub2 = preprocess_and_parse("zp_var2: .res 1", &st);
+        let zp_sub1 = preprocess_and_parse("zp_var1: .res 2", &st).unwrap();
+        let zp_sub2 = preprocess_and_parse("zp_var2: .res 1", &st).unwrap();
 
-        let code_sub1 = preprocess_and_parse("sub1: lda zp_var1\n rts", &st);
-        let code_sub2 = preprocess_and_parse("sub2: lda zp_var2\n rts", &st);
+        let code_sub1 = preprocess_and_parse("sub1: lda zp_var1\n rts", &st).unwrap();
+        let code_sub2 = preprocess_and_parse("sub2: lda zp_var2\n rts", &st).unwrap();
 
         let layout = LayoutBuilder::new()
             .declare_section("zp")
@@ -745,7 +771,7 @@ mod tests {
         assert_eq!(layout.chunks[0].addr, 0x080d);
 
         // Calling append_asm on brand-new section without declare_section
-        let brand_new_items = preprocess_and_parse("lda #$10\n rts", &st);
+        let brand_new_items = preprocess_and_parse("lda #$10\n rts", &st).unwrap();
         let layout2 = LayoutBuilder::new()
             .append_asm("extra", brand_new_items)
             .run_fixed(0x1000)
@@ -765,8 +791,8 @@ mod tests {
             .build()
             .unwrap_err();
         assert_eq!(
-            dup_err,
-            LdastaError::DuplicateSection {
+            dup_err.kind,
+            LdastaErrorKind::DuplicateSection {
                 name: "foo".to_string()
             }
         );
@@ -775,12 +801,12 @@ mod tests {
         let incomp_err = LayoutBuilder::new()
             .section_bytes("data", vec![1, 2, 3])
             .load_fixed(0x2000)
-            .append_asm("data", vec![Item::Comment])
+            .append_asm("data", vec![AsmNode::new(AsmKind::Comment)])
             .build()
             .unwrap_err();
         assert_eq!(
-            incomp_err,
-            LdastaError::IncompatibleSectionAppend {
+            incomp_err.kind,
+            LdastaErrorKind::IncompatibleSectionAppend {
                 name: "data".to_string()
             }
         );
@@ -815,8 +841,8 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(
-            err,
-            LdastaError::SectionRunOverlap {
+            err.kind,
+            LdastaErrorKind::SectionRunOverlap {
                 phase: "runtime".to_string(),
                 first: "runtime_code".to_string(),
                 second: "runtime_buf".to_string(),
@@ -836,8 +862,8 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(
-            err,
-            LdastaError::SectionLoadOverlap {
+            err.kind,
+            LdastaErrorKind::SectionLoadOverlap {
                 first: "sec1".to_string(),
                 second: "sec2".to_string(),
                 addr: 0x0808,
@@ -859,8 +885,8 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(
-            err,
-            LdastaError::SectionRunOverlap {
+            err.kind,
+            LdastaErrorKind::SectionRunOverlap {
                 phase: "runtime".to_string(),
                 first: "screen".to_string(),
                 second: "code".to_string(),
@@ -916,8 +942,8 @@ mod tests {
             .build()
             .unwrap_err();
         assert_eq!(
-            err1,
-            LdastaError::UnknownSection {
+            err1.kind,
+            LdastaErrorKind::UnknownSection {
                 name: "nonexistent".to_string(),
             }
         );
@@ -930,7 +956,10 @@ mod tests {
             .load_after("a")
             .build()
             .unwrap_err();
-        assert!(matches!(err2, LdastaError::CyclicSectionDependency { .. }));
+        assert!(matches!(
+            err2.kind,
+            LdastaErrorKind::CyclicSectionDependency { .. }
+        ));
 
         // MissingSectionAddress
         let err3 = LayoutBuilder::new()
@@ -938,8 +967,8 @@ mod tests {
             .build()
             .unwrap_err();
         assert_eq!(
-            err3,
-            LdastaError::MissingSectionAddress {
+            err3.kind,
+            LdastaErrorKind::MissingSectionAddress {
                 name: "foo".to_string(),
             }
         );
@@ -951,7 +980,10 @@ mod tests {
             .run_aligned(0)
             .build()
             .unwrap_err();
-        assert_eq!(err4, LdastaError::InvalidAlignment { pc: 0, boundary: 0 });
+        assert_eq!(
+            err4.kind,
+            LdastaErrorKind::InvalidAlignment { pc: 0, boundary: 0 }
+        );
 
         // run_aligned alignment behavior
         let layout = LayoutBuilder::new()
@@ -974,7 +1006,7 @@ mod tests {
     #[test]
     fn test_org_rejected_in_layout_section() {
         let st = SymbolTable::new();
-        let items = preprocess_and_parse(".org $2000\n lda #0", &st);
+        let items = preprocess_and_parse(".org $2000\n lda #0", &st).unwrap();
         let err = LayoutBuilder::new()
             .section_asm("main", items)
             .run_fixed(0x1000)
@@ -982,20 +1014,21 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(
-            err,
-            LdastaError::OrgNotAllowedInSection {
+            err.kind,
+            LdastaErrorKind::OrgNotAllowedInSection {
                 section: "main".to_string(),
             }
         );
+        assert_eq!(err.section.as_deref(), Some("main"));
     }
 
     #[test]
     fn test_multi_hop_load_after_forward_ref_convergence() {
         let st = SymbolTable::new();
-        let s1_items = preprocess_and_parse("lda s4_label\n rts", &st);
-        let s2_items = preprocess_and_parse(".byt $01, $02", &st);
-        let s3_items = preprocess_and_parse(".align 16\n .byt $aa, $bb", &st);
-        let s4_items = preprocess_and_parse("s4_label:\n lda #$42\n rts", &st);
+        let s1_items = preprocess_and_parse("lda s4_label\n rts", &st).unwrap();
+        let s2_items = preprocess_and_parse(".byt $01, $02", &st).unwrap();
+        let s3_items = preprocess_and_parse(".align 16\n .byt $aa, $bb", &st).unwrap();
+        let s4_items = preprocess_and_parse("s4_label:\n lda #$42\n rts", &st).unwrap();
 
         let layout = LayoutBuilder::new()
             .section_asm("s1", s1_items)
@@ -1037,15 +1070,15 @@ mod tests {
 
     #[test]
     fn test_new_error_display() {
-        let err1 = LdastaError::OrgNotAllowedInSection {
+        let err1 = LdastaError::new(LdastaErrorKind::OrgNotAllowedInSection {
             section: "code".to_string(),
-        };
+        });
         assert_eq!(
             err1.to_string(),
             ".org directive is not allowed inside layout section 'code' (use .run_fixed() or .load_fixed())"
         );
 
-        let err2 = LdastaError::LayoutDidNotConverge { max_passes: 16 };
+        let err2 = LdastaError::new(LdastaErrorKind::LayoutDidNotConverge { max_passes: 16 });
         assert_eq!(
             err2.to_string(),
             "Layout symbol/size resolution did not converge within 16 passes"
@@ -1055,7 +1088,7 @@ mod tests {
     #[test]
     fn test_layout_with_width_hints() {
         let st = SymbolTable::new();
-        let zp_items = preprocess_and_parse("zp_val:\n .res 1", &st);
+        let zp_items = preprocess_and_parse("zp_val:\n .res 1", &st).unwrap();
         let code_items = preprocess_and_parse(
             concat!(
                 "start:\n",
@@ -1064,7 +1097,8 @@ mod tests {
                 "    rts\n"
             ),
             &st,
-        );
+        )
+        .unwrap();
 
         let layout = LayoutBuilder::new()
             .declare_section("zp")
@@ -1090,20 +1124,7 @@ mod tests {
     #[test]
     fn test_layout_did_not_converge() {
         let st = SymbolTable::new();
-        let items = preprocess_and_parse(".res 1 - main_size", &st);
-        let err = LayoutBuilder::new()
-            .section_asm("main", items)
-            .run_fixed(0x1000)
-            .build()
-            .unwrap_err();
-
-        assert_eq!(err, LdastaError::LayoutDidNotConverge { max_passes: 16 });
-    }
-
-    #[test]
-    fn test_layout_undefined_symbol_error() {
-        let st = SymbolTable::new();
-        let items = preprocess_and_parse("lda nonexistent_label\n rts", &st);
+        let items = preprocess_and_parse(".res 1 - main_size", &st).unwrap();
         let err = LayoutBuilder::new()
             .section_asm("main", items)
             .run_fixed(0x1000)
@@ -1111,17 +1132,35 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(
-            err,
-            LdastaError::LabelNotFound("nonexistent_label".to_string())
+            err.kind,
+            LdastaErrorKind::LayoutDidNotConverge { max_passes: 16 }
         );
+    }
+
+    #[test]
+    fn test_layout_undefined_symbol_error() {
+        let st = SymbolTable::new();
+        let items = preprocess_and_parse("lda nonexistent_label\n rts", &st).unwrap();
+        let err = LayoutBuilder::new()
+            .section_asm("main", items)
+            .run_fixed(0x1000)
+            .build()
+            .unwrap_err();
+
+        assert_eq!(
+            err.kind,
+            LdastaErrorKind::LabelNotFound("nonexistent_label".to_string())
+        );
+        assert_eq!(err.section.as_deref(), Some("main"));
+        assert_eq!(err.loc.as_ref().map(|l| l.line), Some(1));
     }
 
     #[test]
     fn test_layout_chained_cross_section_forward_assignments() {
         let st = SymbolTable::new();
-        let s1 = preprocess_and_parse("lda #a\n rts", &st);
-        let s2 = preprocess_and_parse("a = b + 1\n .byt a", &st);
-        let s3 = preprocess_and_parse("b = c + 1\n c = $40\n .byt b", &st);
+        let s1 = preprocess_and_parse("lda #a\n rts", &st).unwrap();
+        let s2 = preprocess_and_parse("a = b + 1\n .byt a", &st).unwrap();
+        let s3 = preprocess_and_parse("b = c + 1\n c = $40\n .byt b", &st).unwrap();
 
         let layout = LayoutBuilder::new()
             .section_asm("s1", s1)
@@ -1155,7 +1194,8 @@ mod tests {
                 ".)\n",
             ),
             &st,
-        );
+        )
+        .unwrap();
         let s2 = preprocess_and_parse(
             concat!(
                 ".(\n",
@@ -1168,7 +1208,8 @@ mod tests {
                 ".)\n",
             ),
             &st,
-        );
+        )
+        .unwrap();
 
         let layout = LayoutBuilder::new()
             .section_asm("sec1", s1)
@@ -1207,27 +1248,29 @@ mod tests {
 
         // Unclosed scope in sec1 must fail rather than leaking into sec2
         let unclosed_err = LayoutBuilder::new()
-            .section_asm("sec1", preprocess_and_parse(".(\n nop", &st))
+            .section_asm("sec1", preprocess_and_parse(".(\n nop", &st).unwrap())
             .load_fixed(0x1000)
-            .section_asm("sec2", preprocess_and_parse(".)", &st))
+            .section_asm("sec2", preprocess_and_parse(".)", &st).unwrap())
             .load_after("sec1")
             .build()
             .unwrap_err();
-        assert_eq!(unclosed_err, LdastaError::UnclosedScope);
+        assert_eq!(unclosed_err.kind, LdastaErrorKind::UnclosedScope);
+        assert_eq!(unclosed_err.section.as_deref(), Some("sec1"));
 
         // Duplicate root label across two sections fails cleanly
         let dup_err = LayoutBuilder::new()
-            .section_asm("sec1", preprocess_and_parse("shared:\n nop", &st))
+            .section_asm("sec1", preprocess_and_parse("shared:\n nop", &st).unwrap())
             .load_fixed(0x1000)
-            .section_asm("sec2", preprocess_and_parse("shared:\n rts", &st))
+            .section_asm("sec2", preprocess_and_parse("shared:\n rts", &st).unwrap())
             .load_after("sec1")
             .build()
             .unwrap_err();
         assert_eq!(
-            dup_err,
-            LdastaError::DuplicateLabel {
+            dup_err.kind,
+            LdastaErrorKind::DuplicateLabel {
                 name: "shared".to_string(),
             }
         );
+        assert_eq!(dup_err.section.as_deref(), Some("sec2"));
     }
 }

@@ -26,7 +26,7 @@ fn test_emu() -> Result<(), crate::LdastaError> {
     let st = SymbolTable::new();
     let sa: Address = 0x0800;
 
-    let ai = preprocess_and_parse(src, &st);
+    let ai = preprocess_and_parse(src, &st)?;
     let assembled = Assembler::new().with_values(&st).assemble(sa, &ai)?;
 
     let mut e = Emu::new();

@@ -1,8 +1,8 @@
 #![allow(dead_code)]
 use crate::Address;
-use crate::LdastaError;
 use crate::SymbolTable;
 use crate::opcodes::Operation;
+use crate::{LdastaError, LdastaErrorKind};
 use nom::{
     IResult,
     branch::alt,
@@ -16,6 +16,7 @@ use nom::{
 };
 use std::num::ParseIntError;
 use std::str::FromStr;
+use std::sync::Arc;
 
 #[derive(Debug, PartialEq, Clone)]
 pub enum Expression {
@@ -85,7 +86,7 @@ impl Expression {
             store
                 .get(n)
                 .copied()
-                .ok_or_else(|| LdastaError::LabelNotFound(n.to_string()))
+                .ok_or_else(|| LdastaError::new(LdastaErrorKind::LabelNotFound(n.to_string())))
         })
     }
 
@@ -111,7 +112,7 @@ impl Expression {
                 let l = lhs.evaluate_with_resolver(resolve)?;
                 let r = rhs.evaluate_with_resolver(resolve)?;
                 if r == 0 {
-                    return Err(LdastaError::DivisionByZero);
+                    return Err(LdastaError::new(LdastaErrorKind::DivisionByZero));
                 }
                 Ok((l / r) & 0xffff)
             }
@@ -119,7 +120,7 @@ impl Expression {
                 let l = lhs.evaluate_with_resolver(resolve)?;
                 let r = rhs.evaluate_with_resolver(resolve)?;
                 if r == 0 {
-                    return Err(LdastaError::DivisionByZero);
+                    return Err(LdastaError::new(LdastaErrorKind::DivisionByZero));
                 }
                 Ok((l % r) & 0xffff)
             }
@@ -317,7 +318,7 @@ impl Instruction {
 }
 
 #[derive(Debug, PartialEq, Clone)]
-pub enum Item {
+pub enum AsmKind {
     Comment,
     Instruction {
         i: Instruction,
@@ -357,6 +358,30 @@ pub enum Item {
     },
     BeginScope,
     EndScope,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceLoc {
+    pub origin: Arc<str>,
+    pub line: u32,
+    pub snippet: Arc<str>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AsmNode {
+    pub kind: AsmKind,
+    pub loc: Option<SourceLoc>,
+}
+
+impl AsmNode {
+    pub fn new(kind: AsmKind) -> Self {
+        Self { kind, loc: None }
+    }
+
+    pub fn with_loc(mut self, loc: SourceLoc) -> Self {
+        self.loc = Some(loc);
+        self
+    }
 }
 
 fn parse_decimal(input: &str) -> IResult<&str, Address> {
@@ -804,7 +829,7 @@ fn parse_string_literal(input: &str) -> IResult<&str, String> {
     )(input)
 }
 
-fn parse_assert(input: &str) -> IResult<&str, Item> {
+fn parse_assert(input: &str) -> IResult<&str, AsmKind> {
     preceded(
         space0,
         preceded(
@@ -820,43 +845,43 @@ fn parse_assert(input: &str) -> IResult<&str, Item> {
             )),
         ),
     )(input)
-    .map(|(next_input, (lhs, op, rhs, msg))| (next_input, Item::Assert { lhs, op, rhs, msg }))
+    .map(|(next_input, (lhs, op, rhs, msg))| (next_input, AsmKind::Assert { lhs, op, rhs, msg }))
 }
 
-fn parse_begin_scope(input: &str) -> IResult<&str, Item> {
-    preceded(space0, value(Item::BeginScope, tag(".(")))(input)
+fn parse_begin_scope(input: &str) -> IResult<&str, AsmKind> {
+    preceded(space0, value(AsmKind::BeginScope, tag(".(")))(input)
 }
 
-fn parse_end_scope(input: &str) -> IResult<&str, Item> {
-    preceded(space0, value(Item::EndScope, tag(".)")))(input)
+fn parse_end_scope(input: &str) -> IResult<&str, AsmKind> {
+    preceded(space0, value(AsmKind::EndScope, tag(".)")))(input)
 }
 
-fn parse_non_comment_item(input: &str) -> IResult<&str, Item> {
+fn parse_non_comment_item(input: &str) -> IResult<&str, AsmKind> {
     alt((
         parse_begin_scope,
         parse_end_scope,
-        map(parse_label, |v: &str| Item::Label { v: v.to_string() }),
-        map(parse_assignment, |(l, e)| Item::Assignment {
+        map(parse_label, |v: &str| AsmKind::Label { v: v.to_string() }),
+        map(parse_assignment, |(l, e)| AsmKind::Assignment {
             l: l.to_string(),
             e,
         }),
-        map(parse_dsw, |v| Item::Dsw { v }),
-        map(parse_byt, |values| Item::Byte { values }),
-        map(parse_res, |(count, fill)| Item::Res { count, fill }),
-        map(parse_org, |addr| Item::Org { addr }),
-        map(parse_align, |(boundary, fill)| Item::Align {
+        map(parse_dsw, |v| AsmKind::Dsw { v }),
+        map(parse_byt, |values| AsmKind::Byte { values }),
+        map(parse_res, |(count, fill)| AsmKind::Res { count, fill }),
+        map(parse_org, |addr| AsmKind::Org { addr }),
+        map(parse_align, |(boundary, fill)| AsmKind::Align {
             boundary,
             fill,
         }),
         parse_assert,
-        map(parse_include_table, |l| Item::DataTable {
+        map(parse_include_table, |l| AsmKind::DataTable {
             l: l.to_string(),
         }),
-        map(parse_instruction, |i| Item::Instruction { i }),
+        map(parse_instruction, |i| AsmKind::Instruction { i }),
     ))(input)
 }
 
-pub fn parse_line(input: &str) -> IResult<&str, Vec<Item>> {
+pub fn parse_line(input: &str) -> IResult<&str, Vec<AsmKind>> {
     terminated(
         alt((
             map(
@@ -877,27 +902,62 @@ pub fn parse_line(input: &str) -> IResult<&str, Vec<Item>> {
     )(input)
 }
 
-pub fn parse_lines<'a, I>(src: I) -> Vec<Item>
+pub(crate) fn parse_located_lines<'a, I>(
+    origin: Arc<str>,
+    lines: I,
+) -> Result<Vec<AsmNode>, LdastaError>
+where
+    I: IntoIterator<Item = (u32, &'a str)>,
+{
+    let mut nodes = Vec::new();
+    for (line_num, line) in lines {
+        let loc = SourceLoc {
+            origin: origin.clone(),
+            line: line_num,
+            snippet: Arc::from(line),
+        };
+        match parse_line(line) {
+            Ok((remainder, kinds)) => {
+                if !remainder.trim().is_empty() {
+                    return Err(LdastaError::new(LdastaErrorKind::SyntaxError {
+                        message: format!("Unexpected trailing characters: '{}'", remainder.trim()),
+                    })
+                    .with_loc(loc));
+                }
+                for kind in kinds {
+                    nodes.push(AsmNode {
+                        kind,
+                        loc: Some(loc.clone()),
+                    });
+                }
+            }
+            Err(e) => {
+                return Err(LdastaError::new(LdastaErrorKind::SyntaxError {
+                    message: format!("Failed to parse line: {}", e),
+                })
+                .with_loc(loc));
+            }
+        }
+    }
+    Ok(nodes)
+}
+
+pub fn parse_lines<'a, I>(src: I) -> Result<Vec<AsmNode>, LdastaError>
 where
     I: IntoIterator<Item = &'a str>,
 {
-    src.into_iter()
-        .map(parse_line)
-        .filter_map(|x| x.ok())
-        .map(|(remainder, x)| {
-            if remainder.len() > 0 {
-                println!("excess characters in assembly source: {}", remainder);
-            }
-            x
-        })
-        .flatten()
-        .collect() // TODO - collect and report errors
+    parse_located_lines(
+        Arc::from("<input>"),
+        src.into_iter()
+            .enumerate()
+            .map(|(idx, line)| ((idx + 1) as u32, line)),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Item::{DataTable, Dsw};
+    use crate::AsmKind::{DataTable, Dsw};
 
     #[test]
     fn test_codefrag() {
@@ -932,7 +992,7 @@ mod tests {
                 "dave=23",
                 Ok((
                     "",
-                    Item::Assignment {
+                    AsmKind::Assignment {
                         l: "dave".to_string(),
                         e: i(23),
                     },
@@ -942,7 +1002,7 @@ mod tests {
                 " lda#23",
                 Ok((
                     "",
-                    Item::Instruction {
+                    AsmKind::Instruction {
                         i: Instruction::new(Operation::LDA, Operand::Immediate { e: i(23) }),
                     },
                 )),
@@ -951,7 +1011,7 @@ mod tests {
                 "moin:",
                 Ok((
                     "",
-                    Item::Label {
+                    AsmKind::Label {
                         v: "moin".to_string(),
                     },
                 )),
@@ -1461,19 +1521,19 @@ mod tests {
     fn test_lo_hi_assembly() {
         use crate::Assembler;
 
-        let ai_lo = parse_lines(["lda#<$1234"]);
+        let ai_lo = parse_lines(["lda#<$1234"]).unwrap();
         let res_lo = Assembler::new().assemble(0x0800, &ai_lo).unwrap();
 
-        let ai_34 = parse_lines(["lda#$34"]);
+        let ai_34 = parse_lines(["lda#$34"]).unwrap();
         let res_34 = Assembler::new().assemble(0x0800, &ai_34).unwrap();
 
         assert_eq!(res_lo.data, res_34.data);
         assert_eq!(res_lo.data, vec![0xa9, 0x34]);
 
-        let ai_hi = parse_lines(["lda#>$1234"]);
+        let ai_hi = parse_lines(["lda#>$1234"]).unwrap();
         let res_hi = Assembler::new().assemble(0x0800, &ai_hi).unwrap();
 
-        let ai_12 = parse_lines(["lda#$12"]);
+        let ai_12 = parse_lines(["lda#$12"]).unwrap();
         let res_12 = Assembler::new().assemble(0x0800, &ai_12).unwrap();
 
         assert_eq!(res_hi.data, res_12.data);
@@ -1563,13 +1623,13 @@ mod tests {
         let st = SymbolTable::new();
 
         let (_, e1) = parse_expr("10 / 0").unwrap();
-        assert_eq!(e1.evaluate_with(&st), Err(LdastaError::DivisionByZero));
+        assert_eq!(e1.evaluate_with(&st), Err(LdastaError::new(LdastaErrorKind::DivisionByZero)));
 
         let (_, e2) = parse_expr("10 % 0").unwrap();
-        assert_eq!(e2.evaluate_with(&st), Err(LdastaError::DivisionByZero));
+        assert_eq!(e2.evaluate_with(&st), Err(LdastaError::new(LdastaErrorKind::DivisionByZero)));
 
         let (_, e3) = parse_expr("10 / (5 - 5)").unwrap();
-        assert_eq!(e3.evaluate_with(&st), Err(LdastaError::DivisionByZero));
+        assert_eq!(e3.evaluate_with(&st), Err(LdastaError::new(LdastaErrorKind::DivisionByZero)));
     }
 
     #[test]
@@ -1579,31 +1639,31 @@ mod tests {
         let (_, e1) = parse_expr("missing").unwrap();
         assert_eq!(
             e1.evaluate_with(&st),
-            Err(LdastaError::LabelNotFound("missing".to_string()))
+            Err(LdastaError::new(LdastaErrorKind::LabelNotFound("missing".to_string())))
         );
 
         let (_, e2) = parse_expr("100 / missing").unwrap();
         assert_eq!(
             e2.evaluate_with(&st),
-            Err(LdastaError::LabelNotFound("missing".to_string()))
+            Err(LdastaError::new(LdastaErrorKind::LabelNotFound("missing".to_string())))
         );
 
         let (_, e3) = parse_expr("100 % missing").unwrap();
         assert_eq!(
             e3.evaluate_with(&st),
-            Err(LdastaError::LabelNotFound("missing".to_string()))
+            Err(LdastaError::new(LdastaErrorKind::LabelNotFound("missing".to_string())))
         );
 
         let (_, e4) = parse_expr("<missing + 1").unwrap();
         assert_eq!(
             e4.evaluate_with(&st),
-            Err(LdastaError::LabelNotFound("missing".to_string()))
+            Err(LdastaError::new(LdastaErrorKind::LabelNotFound("missing".to_string())))
         );
 
         let (_, e5) = parse_expr(">missing").unwrap();
         assert_eq!(
             e5.evaluate_with(&st),
-            Err(LdastaError::LabelNotFound("missing".to_string()))
+            Err(LdastaError::new(LdastaErrorKind::LabelNotFound("missing".to_string())))
         );
     }
 
@@ -1611,11 +1671,11 @@ mod tests {
     fn test_indirect_jmp_assembly() {
         use crate::Assembler;
 
-        let ai = parse_lines(["jmp ($ac00)"]);
+        let ai = parse_lines(["jmp ($ac00)"]).unwrap();
         let res = Assembler::new().assemble(0x0800, &ai).unwrap();
         assert_eq!(res.data, vec![0x6c, 0x00, 0xac]);
 
-        let ai_zp = parse_lines(["jmp ($20)"]);
+        let ai_zp = parse_lines(["jmp ($20)"]).unwrap();
         let res_zp = Assembler::new().assemble(0x0800, &ai_zp).unwrap();
         assert_eq!(res_zp.data, vec![0x6c, 0x20, 0x00]);
     }
@@ -1624,21 +1684,21 @@ mod tests {
     fn test_invalid_indirect_assembly() {
         use crate::Assembler;
 
-        let ai_lda = parse_lines(["lda ($ac00)"]);
-        let res_lda = Assembler::new().assemble(0x0800, &ai_lda);
-        assert_eq!(res_lda, Err(LdastaError::InvalidAddressingMode));
+        let ai_lda = parse_lines(["lda ($ac00)"]).unwrap();
+        let res_lda = Assembler::new().assemble(0x0800, &ai_lda).unwrap_err();
+        assert_eq!(res_lda.kind, LdastaErrorKind::InvalidAddressingMode);
 
-        let ai_sta = parse_lines(["sta ($ac00)"]);
-        let res_sta = Assembler::new().assemble(0x0800, &ai_sta);
-        assert_eq!(res_sta, Err(LdastaError::InvalidAddressingMode));
+        let ai_sta = parse_lines(["sta ($ac00)"]).unwrap();
+        let res_sta = Assembler::new().assemble(0x0800, &ai_sta).unwrap_err();
+        assert_eq!(res_sta.kind, LdastaErrorKind::InvalidAddressingMode);
 
-        let ai_jsr = parse_lines(["jsr ($ac00)"]);
-        let res_jsr = Assembler::new().assemble(0x0800, &ai_jsr);
-        assert_eq!(res_jsr, Err(LdastaError::InvalidAddressingMode));
+        let ai_jsr = parse_lines(["jsr ($ac00)"]).unwrap();
+        let res_jsr = Assembler::new().assemble(0x0800, &ai_jsr).unwrap_err();
+        assert_eq!(res_jsr.kind, LdastaErrorKind::InvalidAddressingMode);
 
-        let ai_bne = parse_lines(["bne ($ac00)"]);
-        let res_bne = Assembler::new().assemble(0x0800, &ai_bne);
-        assert_eq!(res_bne, Err(LdastaError::InvalidAddressingMode));
+        let ai_bne = parse_lines(["bne ($ac00)"]).unwrap();
+        let res_bne = Assembler::new().assemble(0x0800, &ai_bne).unwrap_err();
+        assert_eq!(res_bne.kind, LdastaErrorKind::InvalidAddressingMode);
     }
 
     #[test]
@@ -1646,7 +1706,7 @@ mod tests {
         use crate::Assembler;
 
         let src = ["jmp *+4", "rts", "nop", "target:", "rts"];
-        let ai = parse_lines(src);
+        let ai = parse_lines(src).unwrap();
         let res = Assembler::new().assemble(0x0800, &ai).unwrap();
         // jmp at 0x0800 to *+4 (0x0804): 4c 04 08
         // rts (0x0803): 60
@@ -1664,7 +1724,7 @@ mod tests {
         let (_, item_byt) = parse_non_comment_item(".byt $04, 3, <label, >label").unwrap();
         assert_eq!(
             item_byt,
-            Item::Byte {
+            AsmKind::Byte {
                 values: vec![
                     i(4),
                     i(3),
@@ -1678,7 +1738,7 @@ mod tests {
         let (_, item_res1) = parse_non_comment_item(".res 61, $80").unwrap();
         assert_eq!(
             item_res1,
-            Item::Res {
+            AsmKind::Res {
                 count: i(61),
                 fill: Some(i(0x80)),
             }
@@ -1687,7 +1747,7 @@ mod tests {
         let (_, item_res2) = parse_non_comment_item(".res $0900 - *").unwrap();
         assert_eq!(
             item_res2,
-            Item::Res {
+            AsmKind::Res {
                 count: Expression::diff(i(0x0900), id("*")),
                 fill: None,
             }
@@ -1695,13 +1755,13 @@ mod tests {
 
         // .org
         let (_, item_org) = parse_non_comment_item(".org $c000").unwrap();
-        assert_eq!(item_org, Item::Org { addr: i(0xc000) });
+        assert_eq!(item_org, AsmKind::Org { addr: i(0xc000) });
 
         // .align
         let (_, item_align1) = parse_non_comment_item(".align 128").unwrap();
         assert_eq!(
             item_align1,
-            Item::Align {
+            AsmKind::Align {
                 boundary: i(128),
                 fill: None,
             }
@@ -1710,7 +1770,7 @@ mod tests {
         let (_, item_align2) = parse_non_comment_item(".align 256, $ea").unwrap();
         assert_eq!(
             item_align2,
-            Item::Align {
+            AsmKind::Align {
                 boundary: i(256),
                 fill: Some(i(0xea)),
             }
@@ -1721,7 +1781,7 @@ mod tests {
             parse_non_comment_item(r#".assert >* == >target, "page crossing""#).unwrap();
         assert_eq!(
             item_assert1,
-            Item::Assert {
+            AsmKind::Assert {
                 lhs: Expression::hi_byte(id("*")),
                 op: CompareOp::Eq,
                 rhs: Expression::hi_byte(id("target")),
@@ -1732,7 +1792,7 @@ mod tests {
         let (_, item_assert2) = parse_non_comment_item(".assert (* - start) <= 128").unwrap();
         assert_eq!(
             item_assert2,
-            Item::Assert {
+            AsmKind::Assert {
                 lhs: Expression::diff(id("*"), id("start")),
                 op: CompareOp::Le,
                 rhs: i(128),
@@ -1754,7 +1814,7 @@ mod tests {
             let (_, parsed) = parse_non_comment_item(&input).unwrap();
             assert_eq!(
                 parsed,
-                Item::Assert {
+                AsmKind::Assert {
                     lhs: i(1),
                     op: expected_op,
                     rhs: i(2),
@@ -1837,25 +1897,25 @@ mod tests {
     #[test]
     fn test_scope_and_at_identifier_parsing() {
         // Basic scope open/close items
-        assert_eq!(parse_line(".("), Ok(("", vec![Item::BeginScope])));
-        assert_eq!(parse_line(".)"), Ok(("", vec![Item::EndScope])));
+        assert_eq!(parse_line(".("), Ok(("", vec![AsmKind::BeginScope])));
+        assert_eq!(parse_line(".)"), Ok(("", vec![AsmKind::EndScope])));
         assert_eq!(
             parse_line("  .(  ; open scope "),
-            Ok(("", vec![Item::BeginScope]))
+            Ok(("", vec![AsmKind::BeginScope]))
         );
         assert_eq!(
             parse_line("\t.)\t; close scope"),
-            Ok(("", vec![Item::EndScope]))
+            Ok(("", vec![AsmKind::EndScope]))
         );
         assert_eq!(
             parse_line("entry: .("),
             Ok((
                 "",
                 vec![
-                    Item::Label {
+                    AsmKind::Label {
                         v: "entry".to_string()
                     },
-                    Item::BeginScope
+                    AsmKind::BeginScope
                 ]
             ))
         );
@@ -1864,8 +1924,8 @@ mod tests {
             Ok((
                 "",
                 vec![
-                    Item::BeginScope,
-                    Item::Label {
+                    AsmKind::BeginScope,
+                    AsmKind::Label {
                         v: "local".to_string()
                     }
                 ]
@@ -1876,10 +1936,10 @@ mod tests {
             Ok((
                 "",
                 vec![
-                    Item::Instruction {
+                    AsmKind::Instruction {
                         i: Instruction::new(Operation::RTS, Operand::Implicit)
                     },
-                    Item::EndScope
+                    AsmKind::EndScope
                 ]
             ))
         );
@@ -1907,7 +1967,7 @@ mod tests {
             parse_line("@outer_label:"),
             Ok((
                 "",
-                vec![Item::Label {
+                vec![AsmKind::Label {
                     v: "@outer_label".to_string()
                 }]
             ))
@@ -1916,7 +1976,7 @@ mod tests {
             parse_line("@@top_label:"),
             Ok((
                 "",
-                vec![Item::Label {
+                vec![AsmKind::Label {
                     v: "@@top_label".to_string()
                 }]
             ))
@@ -1925,7 +1985,7 @@ mod tests {
             parse_line("@wop = 3"),
             Ok((
                 "",
-                vec![Item::Assignment {
+                vec![AsmKind::Assignment {
                     l: "@wop".to_string(),
                     e: Expression::literal(3)
                 }]
@@ -1935,7 +1995,7 @@ mod tests {
             parse_line("jsr @@foo"),
             Ok((
                 "",
-                vec![Item::Instruction {
+                vec![AsmKind::Instruction {
                     i: Instruction::new(
                         Operation::JSR,
                         Operand::Absolute {
@@ -1949,7 +2009,7 @@ mod tests {
             parse_line("lda #<@bar"),
             Ok((
                 "",
-                vec![Item::Instruction {
+                vec![AsmKind::Instruction {
                     i: Instruction::new(
                         Operation::LDA,
                         Operand::Immediate {
@@ -1963,7 +2023,7 @@ mod tests {
             parse_line("lda #<bar"),
             Ok((
                 "",
-                vec![Item::Instruction {
+                vec![AsmKind::Instruction {
                     i: Instruction::new(
                         Operation::LDA,
                         Operand::Immediate {
@@ -1977,7 +2037,7 @@ mod tests {
             parse_line("lda (@ptr),y"),
             Ok((
                 "",
-                vec![Item::Instruction {
+                vec![AsmKind::Instruction {
                     i: Instruction::new(
                         Operation::LDA,
                         Operand::IndirectIndexed {
@@ -2084,7 +2144,7 @@ mod tests {
             ".dsw (1 + 2) * (3 + 4)", // 15 00
             ".assert (1 + 2) * 3 == 9",
         ];
-        let items = parse_lines(src);
+        let items = parse_lines(src).unwrap();
         let chunk = Assembler::new().assemble(0x0800, &items).unwrap();
         assert_eq!(
             chunk.data,

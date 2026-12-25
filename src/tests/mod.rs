@@ -1284,3 +1284,158 @@ fn test_error_context_and_display() {
         "[section 'data'] tbl.asm:2 (line 2): Data table not found: missing_tbl | .include_table missing_tbl"
     );
 }
+
+#[test]
+fn test_expression_from_conversions() {
+    use crate::Expression;
+
+    // Integer conversions
+    assert_eq!(Expression::from(0x42u8), Expression::literal(0x42));
+    assert_eq!(Expression::from(0x1234u16), Expression::literal(0x1234));
+    assert_eq!(Expression::from(0xabcdusize), Expression::literal(0xabcd));
+    assert_eq!(Expression::from(-1i32), Expression::literal(0xffff));
+    assert_eq!(Expression::from(-2i32), Expression::literal(0xfffe));
+    assert_eq!(Expression::from(42i32), Expression::literal(42));
+
+    // Smart identifier fast-path (trimmed)
+    assert_eq!(Expression::from("*"), Expression::identifier("*"));
+    assert_eq!(Expression::from("  *  "), Expression::identifier("*"));
+    assert_eq!(Expression::from("label_1"), Expression::identifier("label_1"));
+    assert_eq!(Expression::from(" @local "), Expression::identifier("@local"));
+    assert_eq!(Expression::from("@@outer"), Expression::identifier("@@outer"));
+
+    // String & &String
+    let s = String::from("* + 8");
+    assert_eq!(
+        Expression::from(&s),
+        Expression::sum(Expression::identifier("*"), Expression::literal(8))
+    );
+    assert_eq!(
+        Expression::from(s),
+        Expression::sum(Expression::identifier("*"), Expression::literal(8))
+    );
+
+    // Complex expression parsing
+    assert_eq!(
+        Expression::from("$0400 + 2"),
+        Expression::sum(Expression::literal(0x0400), Expression::literal(2))
+    );
+    assert_eq!(
+        Expression::from("<target"),
+        Expression::lo_byte(Expression::identifier("target"))
+    );
+}
+
+#[test]
+#[should_panic(expected = "Invalid expression")]
+fn test_expression_from_invalid_syntax_panics() {
+    let _ = crate::Expression::from("$0400 +");
+}
+
+#[test]
+#[should_panic(expected = "unexpected trailing characters")]
+fn test_expression_from_trailing_garbage_panics() {
+    let _ = crate::Expression::from("$0400 extra");
+}
+
+#[test]
+fn test_code_builder_poke_doke_and_labels() {
+    use crate::{CodeBuilder, LdastaErrorKind};
+
+    let mut cb = CodeBuilder::new();
+    cb.set_label("SCREEN", 0x0400);
+    cb.poke(0xd020u16, 0x00u8);
+    cb.poke(0x02u16, 0x42u8); // zero-page optimization
+    cb.doke("SCREEN", "target");
+    cb.asm("rts");
+    cb.label("target");
+    cb.asm("inx");
+
+    let chunk = cb.assemble(0x080d).unwrap();
+    // 0x080d: LDA #$00 (2), STA $D020 (3), LDA #$42 (2), STA $02 (2),
+    //         LDA #<target (2), STA $0400 (3), LDA #>target (2), STA $0401 (3), RTS (1)
+    // target = 0x080d + 20 = 0x0821
+    assert_eq!(chunk.symbols.get("target"), Some(&0x0821));
+    assert_eq!(
+        chunk.data,
+        vec![
+            0xa9, 0x00, 0x8d, 0x20, 0xd0, // poke $d020, 0
+            0xa9, 0x42, 0x85, 0x02,       // poke $02, $42 (zp)
+            0xa9, 0x21, 0x8d, 0x00, 0x04, // doke SCREEN, target (lo)
+            0xa9, 0x08, 0x8d, 0x01, 0x04, // doke SCREEN+1, target (hi)
+            0x60,                         // rts
+            0xe8,                         // target: inx
+        ]
+    );
+
+    // poke with val > 0xff must fail (not auto-wrapped)
+    let mut bad = CodeBuilder::new();
+    let poke_line = line!() + 1;
+    bad.poke(0x0400u16, 0x1234u16);
+    let err = bad.assemble(0x080d).unwrap_err();
+    assert_eq!(err.kind, LdastaErrorKind::InvalidAddressingMode);
+    let loc = err.loc.as_ref().unwrap();
+    assert!(loc.origin.ends_with("mod.rs"));
+    assert_eq!(loc.line, poke_line);
+}
+
+#[test]
+fn test_code_builder_assert_same_page_and_provenance() {
+    use crate::{CodeBuilder, LdastaErrorKind};
+
+    // Pass case with "* + 8"
+    let mut ok = CodeBuilder::new();
+    ok.assert_same_page("* + 8");
+    ok.asm("nop\nnop");
+    assert!(ok.assemble(0x0800).is_ok());
+
+    // Fail case: crosses from page $08 to $09
+    let mut fail = CodeBuilder::new();
+    let assert_line = line!() + 1;
+    fail.assert_same_page("* + 8");
+    let err = fail.assemble(0x08fc).unwrap_err();
+    assert!(matches!(err.kind, LdastaErrorKind::AssertionFailed { .. }));
+    let loc = err.loc.as_ref().unwrap();
+    assert!(loc.origin.ends_with("mod.rs"));
+    assert_eq!(loc.line, assert_line);
+
+    // Multi-line CodeBuilder::asm preserves inner line numbers and snippets
+    let mut multi = CodeBuilder::new();
+    let asm_line = line!() + 1;
+    let parse_err = multi.try_asm("nop\nlda missing_sym\nrts");
+    assert!(parse_err.is_ok());
+    let asm_err = multi.assemble(0x080d).unwrap_err();
+    assert_eq!(
+        asm_err.kind,
+        LdastaErrorKind::LabelNotFound("missing_sym".to_string())
+    );
+    let err_loc = asm_err.loc.as_ref().unwrap();
+    assert!(err_loc.origin.ends_with(&format!("mod.rs:{}", asm_line)));
+    assert_eq!(err_loc.line, 2);
+    assert_eq!(err_loc.snippet.as_ref(), "lda missing_sym");
+}
+
+#[test]
+fn test_prg_header_validation_and_io() {
+    use crate::LdastaErrorKind;
+    use crate::utils::{DataChunk, read_prg};
+
+    assert_eq!(
+        DataChunk::try_from_prg_contents(&[]).unwrap_err().kind,
+        LdastaErrorKind::InvalidPrgHeader { len: 0 }
+    );
+    assert_eq!(
+        DataChunk::try_from_prg_contents(&[0x01]).unwrap_err().kind,
+        LdastaErrorKind::InvalidPrgHeader { len: 1 }
+    );
+    let valid = DataChunk::try_from_prg_contents(&[0x01, 0x08, 0x60]).unwrap();
+    assert_eq!(valid.addr, 0x0801);
+    assert_eq!(valid.data, vec![0x60]);
+
+    let tmp_path = std::env::temp_dir().join("ldasta_short_test.prg");
+    std::fs::write(&tmp_path, &[0x01]).unwrap();
+    let io_err = read_prg(&tmp_path).unwrap_err();
+    let _ = std::fs::remove_file(&tmp_path);
+    assert_eq!(io_err.kind(), std::io::ErrorKind::UnexpectedEof);
+    assert!(io_err.to_string().contains("PRG file shorter than 2-byte load address header"));
+}

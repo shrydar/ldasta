@@ -5,9 +5,10 @@
 ## Table of Contents
 
 1. [Getting Started](#1-getting-started)
-2. [Assembling Code: `asm!` and `Assembler`](#2-assembling-code-asm-and-assembler)
+2. [Assembling Code: `asm!`, `CodeBuilder`, and `Assembler`](#2-assembling-code-asm-codebuilder-and-assembler)
    - [Inline Assembly with the `asm!` Macro](#inline-assembly-with-the-asm-macro)
    - [Parsing Assembly with the `parse_asm!` Macro](#parsing-assembly-with-the-parse_asm-macro)
+   - [Programmatic Construction with `CodeBuilder`, `Expression`, and AST Nodes](#programmatic-construction-with-codebuilder-expression-and-ast-nodes)
    - [Source Files with `preprocess_and_parse` and `Assembler`](#source-files-with-preprocess_and_parse-and-assembler)
 3. [Assembly Language Reference](#3-assembly-language-reference)
    - [Syntax and Line Format](#syntax-and-line-format)
@@ -65,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ---
 
-## 2. Assembling Code: `asm!` and `Assembler`
+## 2. Assembling Code: `asm!`, `CodeBuilder`, and `Assembler`
 
 ### Inline Assembly with the `asm!` Macro
 
@@ -227,6 +228,51 @@ assert!(pass2.end_addr() <= butt_against);
 
 When a project grows to multiple interacting sections, load/run relocation, or zero-page/BSS allocation, see [`LayoutBuilder`](#7-the-layout-manager-layoutbuilder).
 
+### Programmatic Construction with `CodeBuilder`, `Expression`, and AST Nodes
+
+For Rust code generators, macro-like helpers, and downstream extension traits that mix inline assembly with programmatic AST nodes, `ldasta` exports `CodeBuilder`, `Expression`, `Operation`, `Instruction`, `Operand`, `AsmNode`, `AsmKind`, and `SourceLoc` at the crate root.
+
+#### `AsmNode`, `AsmKind`, and `SourceLoc`
+
+- `AsmNode { kind: AsmKind, loc: Option<SourceLoc> }` represents a single parsed or programmatically constructed assembly item with optional provenance.
+- `AsmKind` is the AST enum covering `Instruction`, `Label`, `Assignment`, `Byte`, `Dsw`, `Res`, `Org`, `Align`, `Assert`, `DataTable`, `BeginScope`, `EndScope`, and `Comment`.
+- `SourceLoc { origin: Arc<str>, line: u32, snippet: Arc<str> }` records the file/origin, 1-based line number, and source snippet attached to nodes and surfaced in `LdastaError` diagnostics.
+
+#### `Expression` Conversions & Helpers
+
+`Expression` implements `From` for common Rust types so builders can accept `impl Into<Expression>`:
+
+- `u8`, `u16`, `usize` → `Expression::literal(...)`
+- `i32` → 16-bit modular `Expression::literal((v as isize as usize) & 0xffff)` (e.g., `-1` becomes `$ffff`)
+- `&str`, `String`, `&String` → trims whitespace; if `"*"` or a valid bare/scoped identifier (`@*[A-Za-z_][A-Za-z0-9_]*`), constructs `Expression::identifier(...)` directly; otherwise parses full expressions via `parse_expr` (panicking on invalid syntax or trailing characters)
+- `Expression::lo_byte(expr)` / `Expression::hi_byte(expr)` construct `<expr` and `>expr` AST nodes.
+
+#### `CodeBuilder`
+
+`CodeBuilder` accumulates `Vec<AsmNode>` and a `SymbolTable`, automatically stamping `#[track_caller]` `SourceLoc` provenance on every emitted node:
+
+```rust
+use ldasta::CodeBuilder;
+
+let mut cb = CodeBuilder::new();
+cb.set_label("BORDER", 0xd020);
+cb.poke("BORDER", 0x00u8);      // LDA #$00, STA BORDER
+cb.doke(0x0400u16, "done");     // LDA #<done, STA $0400, LDA #>done, STA $0401
+cb.assert_same_page("* + 4");   // .assert >(* + 4) == >*
+cb.asm("rts");
+cb.label("done");
+
+let chunk = cb.assemble(0x080d).unwrap();
+assert_eq!(chunk.symbols.get("done"), Some(&0x081e));
+```
+
+Key methods:
+- `symbols()`, `symbols_mut()`, `set_label(name, value)`, `items()`
+- `asm(code)` / `try_asm(code)` — parses multi-line assembly with `caller_file:caller_line` origin and 1-based inner line numbers
+- `push(node)`, `push_kind(kind)`, `extend(iter)`
+- `label(name)`, `align(boundary)`, `poke(addr, val)`, `doke(addr, val)`, `assert_same_page(target)`
+- `into_parts() -> (Vec<AsmNode>, SymbolTable)`, `assemble(start_addr)`
+
 ---
 
 ## 3. Assembly Language Reference
@@ -242,7 +288,7 @@ When a project grows to multiple interacting sections, load/run relocation, or z
   ```
 - **Case sensitivity**:
   - Instruction mnemonics and width hints (`.z`/`.Z`, `.w`/`.W`) are **case-insensitive** (`lda`, `LDA`, `LDA.W`).
-  - Directives (`.byt`, `.dsw`, `.res`, `.org`, `.align`, `.assert`, `.include_table`), preprocessor directives (`.ifdef`, `.if`, `.else`, `.endif`), index registers (`,x`, `,y`), and symbol names are **case-sensitive** (write directives and `,x`/`,y` in lowercase).
+  - Directives (`.byt`, `.dsw`, `.res`, `.org`, `.align`, `.assert`, `.include_table`), preprocessor directives (`#ifdef`, `#ifndef`, `#if`, `#else`, `#endif`), index registers (`,x`, `,y`), and symbol names are **case-sensitive** (write directives and `,x`/`,y` in lowercase).
 - Whitespace between a mnemonic and `#` is optional (`lda #23` and `lda#23` are both valid).
 
 ### Opcodes and Addressing Modes
@@ -371,10 +417,11 @@ table_end:
 
 | Directive | Active When |
 | --- | --- |
-| `.ifdef SYMBOL` | `defines.labels.contains_key("SYMBOL")` is `true` (even if its value is `0`) |
-| `.if SYMBOL` | `defines.get("SYMBOL")` exists and its value is `> 0` |
-| `.else` | Inverts the active state of the innermost `.ifdef` / `.if` block |
-| `.endif` | Closes the innermost conditional block |
+| `#ifdef SYMBOL` | `defines.labels.contains_key("SYMBOL")` is `true` (even if its value is `0`) |
+| `#ifndef SYMBOL` | `!defines.labels.contains_key("SYMBOL")` |
+| `#if SYMBOL` | `defines.get("SYMBOL")` exists and its value is `> 0` |
+| `#else` | Inverts the active state of the innermost `#ifdef` / `#ifndef` / `#if` block |
+| `#endif` | Closes the innermost conditional block |
 
 > **Important:** Preprocessor directives only inspect the `defines: &SymbolTable` passed into `preprocess_and_parse`. They do **not** see labels or `name = expr` assignments declared inside the assembly source itself.
 
@@ -663,10 +710,10 @@ assert_eq!(pack16(0x1234), vec![0x34, 0x12]);
 
 ```rust
 use ldasta::{asm, Address};
-use ldasta::emu::{BusLogger, Emu};
+use ldasta::emu::{BusListener, Emu};
 
 struct NoopLogger;
-impl BusLogger for NoopLogger {
+impl BusListener for NoopLogger {
     fn log(&mut self, _cycle: usize, _address: Address, _data: u8, _write: bool) {}
 }
 
@@ -1017,6 +1064,7 @@ assert_eq!(chunk.symbols.get("start"), Some(&0x080d));
 | `UnclosedScope` | A `.(` scope was opened without a matching `.)` before the end of the input/section. |
 | `UnexpectedScopeClose` | A `.)` appeared with no matching `.(`. |
 | `ScopeUnderflow { symbol, levels, depth }` | An identifier had more leading `@` prefixes than the current scope nesting depth. |
+| `InvalidPrgHeader { len }` | `DataChunk::try_from_prg_contents` received fewer than 2 bytes for the PRG load address header. |
 | `OrgNotAllowedInSection { section }` | `.org` was used inside a `LayoutBuilder` section (use `.run_fixed()` / `.load_fixed()` instead). |
 | `DuplicateSection { name }` | `declare_section`, `section_asm`, `section_bytes`, or `reserve` was called with an already-existing section name. |
 | `IncompatibleSectionAppend { name }` | `append_asm` targeted a section created with `section_bytes` or `reserve`. |

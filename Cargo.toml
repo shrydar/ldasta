@@ -1,6 +1,6 @@
 [package]
 name = "ldasta"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["Christopher Phillips <admin@christopherphillips.com.au>"]
 description = "An opinionated high-performance 6510 assembly toolkit"
@@ -13,12 +13,12 @@ categories = ["development-tools::assemblers", "emulators"]
 
 [dependencies]
 nom = "7.1"
-petscii = "0.2.1"
 
 [build-dependencies]
 regex = "1.12.2"
 
 [dev-dependencies]
+petscii = "0.2.1"
 dirs = "7.0.0"
 anyhow = "1.0"
 reqwest = { version = "0.12", features = ["blocking"] }

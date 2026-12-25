@@ -239,6 +239,72 @@ impl Expression {
     }
 }
 
+fn is_valid_ident_str(s: &str) -> bool {
+    if s == "*" {
+        return true;
+    }
+    let rest = s.trim_start_matches('@');
+    let mut chars = rest.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+impl From<u8> for Expression {
+    fn from(v: u8) -> Self {
+        Self::literal(v as Address)
+    }
+}
+
+impl From<u16> for Expression {
+    fn from(v: u16) -> Self {
+        Self::literal(v as Address)
+    }
+}
+
+impl From<usize> for Expression {
+    fn from(v: usize) -> Self {
+        Self::literal(v)
+    }
+}
+
+impl From<i32> for Expression {
+    fn from(v: i32) -> Self {
+        Self::literal((v as isize as usize) & 0xffff)
+    }
+}
+
+impl From<&str> for Expression {
+    fn from(s: &str) -> Self {
+        let trimmed = s.trim();
+        if is_valid_ident_str(trimmed) {
+            return Self::identifier(trimmed);
+        }
+        match parse_expr(trimmed) {
+            Ok((rest, expr)) if rest.trim().is_empty() => expr,
+            Ok((rest, _)) => panic!(
+                "Invalid expression {:?}: unexpected trailing characters {:?}",
+                s, rest
+            ),
+            Err(e) => panic!("Invalid expression {:?}: {}", s, e),
+        }
+    }
+}
+
+impl From<String> for Expression {
+    fn from(s: String) -> Self {
+        Self::from(s.as_str())
+    }
+}
+
+impl From<&String> for Expression {
+    fn from(s: &String) -> Self {
+        Self::from(s.as_str())
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum CompareOp {
     Eq,

@@ -14,6 +14,7 @@ enum LorenzResult {
 }
 
 #[test]
+#[ignore = "downloads external Lorenz test suite from zimmers.net"]
 fn lorenz() -> anyhow::Result<()> {
     let start = std::time::Instant::now();
     let mut test = "ldab".to_string(); // official start
@@ -40,6 +41,7 @@ fn lorenz() -> anyhow::Result<()> {
 }
 
 #[test]
+#[ignore = "downloads external Lorenz test suite from zimmers.net"]
 fn adctest() -> anyhow::Result<()> {
     let res = lorenz_test(&"adcb", 40000000)?;
     match res {

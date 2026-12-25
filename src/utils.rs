@@ -1,4 +1,4 @@
-use crate::{Address, SymbolTable};
+use crate::{Address, LdastaError, LdastaErrorKind, SymbolTable};
 use std::fmt;
 use std::fs::File;
 use std::io;
@@ -20,14 +20,22 @@ impl DataChunk {
         }
     }
     pub fn from_prg_contents(prg: &[u8]) -> Self {
-        let data = prg[2..prg.len()].to_vec();
+        Self::try_from_prg_contents(prg).unwrap_or_else(|e| panic!("{}", e))
+    }
+    pub fn try_from_prg_contents(prg: &[u8]) -> Result<DataChunk, LdastaError> {
+        if prg.len() < 2 {
+            return Err(LdastaError::new(LdastaErrorKind::InvalidPrgHeader {
+                len: prg.len(),
+            }));
+        }
+        let data = prg[2..].to_vec();
         let lb = prg[0] as Address;
         let hb = prg[1] as Address;
-        DataChunk {
-            data: data,
+        Ok(DataChunk {
+            data,
             addr: lb + 256 * hb,
             symbols: SymbolTable::new(),
-        }
+        })
     }
     pub fn end_addr(&self) -> Address {
         self.data.len() as Address + self.addr
@@ -74,6 +82,12 @@ pub fn pack16(addr: Address) -> Vec<u8> {
 
 pub fn read_prg(fnam: impl AsRef<Path>) -> Result<DataChunk, io::Error> {
     let v = std::fs::read(fnam)?;
+    if v.len() < 2 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "PRG file shorter than 2-byte load address header",
+        ));
+    }
     let chunk = DataChunk::from_prg_contents(&v);
     Ok(chunk)
 }
@@ -84,15 +98,12 @@ pub fn write_prg(path: impl AsRef<Path>, chunk: &DataChunk) -> Result<(), io::Er
 
     file.write_all(&addrv)?;
     file.write_all(&chunk.data)?;
-    println!("{} written to {}", chunk, path.as_ref().display());
     Ok(())
 }
 #[allow(dead_code)]
 pub fn write_bin(fnam: &str, data: &Vec<u8>) -> Result<(), io::Error> {
     let path = Path::new(fnam);
-    let display = path.display();
     let mut file = File::create(&path)?;
     file.write_all(&data)?;
-    println!("{} bytes written to {}", data.len(), display);
     Ok(())
 }

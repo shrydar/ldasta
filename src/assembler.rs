@@ -1,3 +1,4 @@
+pub mod builder;
 pub mod layout;
 pub mod parser;
 
@@ -10,6 +11,7 @@ use crate::{
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+pub use builder::CodeBuilder;
 pub use layout::{LayoutBuilder, LayoutOutput, SectionInfo};
 pub use parser::parse_lines;
 

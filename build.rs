@@ -94,4 +94,5 @@ fn main() {
     build_state_machine().unwrap();
 
     println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=src/emu/microcode.txt");
 }

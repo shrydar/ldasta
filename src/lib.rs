@@ -111,12 +111,13 @@ pub mod utils;
 mod tests;
 
 pub use assembler::parser::{
-    AsmKind, AsmNode, CompareOp, Instruction, Operand, SourceLoc, WidthHint,
+    AsmKind, AsmNode, CompareOp, Expression, Instruction, Operand, SourceLoc, WidthHint,
 };
 pub use assembler::{
-    Assembler, LayoutBuilder, LayoutOutput, SectionInfo, preprocess_and_parse,
+    Assembler, CodeBuilder, LayoutBuilder, LayoutOutput, SectionInfo, preprocess_and_parse,
     preprocess_and_parse_with_origin,
 };
+pub use opcodes::Operation;
 use std::collections::HashMap;
 pub use utils::DataChunk;
 
@@ -205,6 +206,9 @@ pub enum LdastaErrorKind {
     },
     DuplicateLabel {
         name: String,
+    },
+    InvalidPrgHeader {
+        len: usize,
     },
 }
 
@@ -302,6 +306,13 @@ impl std::fmt::Display for LdastaErrorKind {
             ),
             Self::DuplicateLabel { name } => {
                 write!(f, "Duplicate label '{}' in the same scope", name)
+            }
+            Self::InvalidPrgHeader { len } => {
+                write!(
+                    f,
+                    "PRG data shorter than 2-byte load address header (got {} bytes)",
+                    len
+                )
             }
         }
     }

@@ -9,6 +9,7 @@ repository = "https://github.com/shrydar/ldasta"
 readme = "README.md"
 keywords = ["6502", "c64", "nes", "assembler", "nmos"]
 categories = ["development-tools::assemblers", "emulators"]
+exclude = ["Agents.md"]
 
 
 [dependencies]

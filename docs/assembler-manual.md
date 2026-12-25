@@ -41,7 +41,7 @@ Add `ldasta` to your `Cargo.toml`, then assemble code in one of three ways depen
 
 Here is a minimal program that assembles a short 6502 routine, prepends a C64 BASIC `SYS` stub, and writes a ready-to-run `.prg` file:
 
-```rust
+```rust,no_run
 use ldasta::{asm, sysline, DataChunk};
 use ldasta::utils::write_prg;
 
@@ -74,7 +74,7 @@ The `asm!` macro (exported at the crate root as `ldasta::asm`) lets you assemble
 
 #### Forms
 
-```rust
+```rust,ignore
 // 1. Static source, no external symbols
 asm!(address, src)
 
@@ -135,7 +135,7 @@ The `parse_asm!` macro (exported at the crate root as `ldasta::parse_asm`) is a 
 
 #### Forms
 
-```rust
+```rust,ignore
 // 1. Format a string literal with `format!` (supports inline `{var}` captures and explicit args), then parse it
 parse_asm!(fmt)
 parse_asm!(fmt, arg1, arg2, ...)
@@ -190,7 +190,7 @@ Keeping preprocessor flags (`defines`) separate from shared addresses and consta
 
 #### Basic Pattern (`include_str!`)
 
-```rust
+```rust,ignore
 use ldasta::{Address, Assembler, DataChunk, LdastaError, SymbolTable, preprocess_and_parse};
 
 fn assemble_routine(
@@ -215,7 +215,7 @@ fn assemble_routine(
 
 Because `preprocess_and_parse` produces reusable `Vec<AsmNode>`, you can assemble once at a dummy address to measure the routine's length, compute a start address flush against an upper boundary, and assemble again at the final address:
 
-```rust
+```rust,ignore
 let items = preprocess_and_parse(src, &defines)?;
 let mut a = Assembler::new().with_values(conf);
 
@@ -263,7 +263,7 @@ cb.asm("rts");
 cb.label("done");
 
 let chunk = cb.assemble(0x080d).unwrap();
-assert_eq!(chunk.symbols.get("done"), Some(&0x081e));
+assert_eq!(chunk.symbols.get("done"), Some(&0x081d));
 ```
 
 Key methods:
@@ -545,7 +545,7 @@ Root-level symbols are stored under their plain name (`clear_screen`). Scoped sy
 
 `SymbolTable` is a thin wrapper around `HashMap<String, Address>` (`Address` is a type alias for `usize`):
 
-```rust
+```rust,ignore
 pub struct SymbolTable {
     pub labels: std::collections::HashMap<String, Address>,
 }
@@ -600,7 +600,7 @@ Both `Assembler::assemble` (and `asm!`) and `LayoutBuilder::build` return the fi
 
 You can query resolved addresses for entry points, self-modifying code patch locations, emulator test assertions, or symbol dumps:
 
-```rust
+```rust,ignore
 let entry_addr = *chunk.symbols.get("entry").expect("entry label missing");
 println!("Entry point: ${entry_addr:04x}");
 
@@ -623,7 +623,7 @@ What you will find in an output `SymbolTable`:
 
 If you assemble one chunk first (for instance, a runtime library or data block) and want a second assembly pass to reference its labels, pass the first chunk's symbol table into `.with_values(&first.symbols)`:
 
-```rust
+```rust,ignore
 let lib = asm!(0xc000, "helper:\n inx\n rts").unwrap();
 
 let items = preprocess_and_parse("jsr helper\n rts", &lib.symbols).unwrap();
@@ -641,7 +641,7 @@ let main_chunk = Assembler::new()
 
 A `DataChunk` represents a contiguous block of bytes anchored at a 16-bit memory address, together with its associated `SymbolTable`:
 
-```rust
+```rust,ignore
 #[derive(Clone, Debug, PartialEq)]
 pub struct DataChunk {
     pub data: Vec<u8>,
@@ -685,7 +685,7 @@ assert_eq!(combined.end_addr(), 0x0811);
 
 ### Reading, Writing & Byte Helpers (`ldasta::utils`)
 
-```rust
+```rust,ignore
 use ldasta::utils::{read_prg, write_prg, write_bin, lo, hi, pack16};
 
 // Write a Commodore 64 .prg (prepends 2-byte little-endian load address)
@@ -742,8 +742,8 @@ When your program grows beyond a single contiguous block—mixing BASIC headers,
 
 - **Creating / populating sections**:
   - `.declare_section(name)` — declares an empty assembly section upfront (useful for configuring placement first, then appending code later).
-  - `.section_asm(name, items)` — creates a new assembly section from `Vec<Item>` (errors with `DuplicateSection` if `name` already exists).
-  - `.append_asm(name, items)` — appends `Vec<Item>` to an existing assembly section, or creates one if it does not exist yet (errors with `IncompatibleSectionAppend` if `name` is a `Bytes` or `Reserve` section).
+  - `.section_asm(name, items)` — creates a new assembly section from `Vec<AsmNode>` (errors with `DuplicateSection` if `name` already exists).
+  - `.append_asm(name, items)` — appends `Vec<AsmNode>` to an existing assembly section, or creates one if it does not exist yet (errors with `IncompatibleSectionAppend` if `name` is a `Bytes` or `Reserve` section).
   - `.section_bytes(name, bytes)` — adds a raw binary section (`Vec<u8>`), e.g., graphics, SID music, or `sysline(addr).data`.
   - `.reserve(name, size)` — reserves `size` bytes of uninitialized memory (automatically sets `no_load` so it emits 0 bytes into output chunks while still generating symbols and participating in phase overlap checks).
 - **Seeding globals**:
@@ -805,7 +805,7 @@ When `.build()` runs, `LayoutBuilder` validates two kinds of collisions (skippin
 
 Pack a BASIC `SYS` stub, main code, and a binary data table contiguously starting at `$0801`, with automatic cross-section label resolution:
 
-```rust
+```rust,no_run
 use ldasta::{LayoutBuilder, SymbolTable, preprocess_and_parse, sysline};
 use ldasta::utils::write_prg;
 
@@ -820,7 +820,7 @@ loop:
     bne loop
     rts
 "#;
-let code_items = preprocess_and_parse(code_src, &st);
+let code_items = preprocess_and_parse(code_src, &st).unwrap();
 
 let layout = LayoutBuilder::new()
     .section_bytes("basic", sysline(0x080d).data)
@@ -862,7 +862,8 @@ let init_items = preprocess_and_parse(
         rts
     "#,
     &st,
-);
+)
+.unwrap();
 
 let payload_items = preprocess_and_parse(
     r#"
@@ -872,7 +873,8 @@ let payload_items = preprocess_and_parse(
         rts
     "#,
     &st,
-);
+)
+.unwrap();
 
 let layout = LayoutBuilder::new()
     .section_asm("init", init_items)
@@ -901,11 +903,11 @@ use ldasta::{LayoutBuilder, SymbolTable, preprocess_and_parse};
 
 let st = SymbolTable::new();
 
-let zp_player = preprocess_and_parse("player_x: .res 1\n player_y: .res 1", &st);
-let zp_score  = preprocess_and_parse("score:    .res 2", &st);
+let zp_player = preprocess_and_parse("player_x: .res 1\n player_y: .res 1", &st).unwrap();
+let zp_score  = preprocess_and_parse("score:    .res 2", &st).unwrap();
 
-let code_player = preprocess_and_parse("move_player: inc player_x\n rts", &st);
-let code_score  = preprocess_and_parse("add_score:   inc score\n rts", &st);
+let code_player = preprocess_and_parse("move_player: inc player_x\n rts", &st).unwrap();
+let code_score  = preprocess_and_parse("add_score:   inc score\n rts", &st).unwrap();
 
 let layout = LayoutBuilder::new()
     .declare_section("zp")
@@ -932,7 +934,7 @@ assert_eq!(layout.chunks().len(), 1); // only "code" is emitted
 Use `reserve` for runtime buffers (like screen memory) and `phase` to let one-shot initialization code safely share memory that runtime buffers will later overwrite—while still catching accidental overlaps within the same phase:
 
 ```rust
-use ldasta::{LayoutBuilder, LdastaError};
+use ldasta::{LayoutBuilder, LdastaErrorKind};
 
 // Init code and runtime screen buffer both run at $7000 -> OK (different phases)
 let layout = LayoutBuilder::new()
@@ -1045,7 +1047,7 @@ assert_eq!(chunk.symbols.get("start"), Some(&0x080d));
 
 ## 9. Error Reference (`LdastaError` / `LdastaErrorKind`)
 
-`LdastaError` wraps an `LdastaErrorKind` along with optional source provenance (`loc: Option<SourceLoc>`) and section context (`section: Option<String>`), rendering as `[section 'name'] origin:line (line N): message | snippet` when context is present.
+`LdastaError` wraps an `LdastaErrorKind` along with optional source provenance (`loc: Option<SourceLoc>`) and section context (`section: Option<String>`), rendering as `[section 'name'] origin:line: message | snippet` (or `[section 'name'] origin (line N): message | snippet` when `origin` already contains `:`) when context is present.
 
 | Error Variant (`LdastaErrorKind`) | Cause |
 | --- | --- |

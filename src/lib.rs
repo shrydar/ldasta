@@ -110,6 +110,10 @@ pub mod utils;
 #[cfg(test)]
 mod tests;
 
+#[cfg(doctest)]
+#[doc = include_str!("../docs/assembler-manual.md")]
+struct AssemblerManualDoctests;
+
 pub use assembler::parser::{
     AsmKind, AsmNode, CompareOp, Expression, Instruction, Operand, SourceLoc, WidthHint,
 };
@@ -360,7 +364,11 @@ impl std::fmt::Display for LdastaError {
             write!(f, "[section '{}'] ", sec)?;
         }
         if let Some(ref loc) = self.loc {
-            write!(f, "{}:{} (line {}): ", loc.origin, loc.line, loc.line)?;
+            if loc.origin.contains(':') {
+                write!(f, "{} (line {}): ", loc.origin, loc.line)?;
+            } else {
+                write!(f, "{}:{}: ", loc.origin, loc.line)?;
+            }
         }
         write!(f, "{}", self.kind)?;
         if let Some(ref loc) = self.loc {

@@ -1255,7 +1255,20 @@ fn test_error_context_and_display() {
         .with_section("code");
     assert_eq!(
         err.to_string(),
-        "[section 'code'] main.asm:42 (line 42): Symbol not found: missing_lbl | lda missing_lbl"
+        "[section 'code'] main.asm:42: Symbol not found: missing_lbl | lda missing_lbl"
+    );
+
+    let caller_loc = SourceLoc {
+        origin: Arc::from("src/demo.rs:36"),
+        line: 2,
+        snippet: Arc::from("lda missing_lbl"),
+    };
+    let caller_err =
+        crate::LdastaError::new(LdastaErrorKind::LabelNotFound("missing_lbl".to_string()))
+            .with_loc(caller_loc);
+    assert_eq!(
+        caller_err.to_string(),
+        "src/demo.rs:36 (line 2): Symbol not found: missing_lbl | lda missing_lbl"
     );
 
     // TableNotFound in Assembler and LayoutBuilder
@@ -1281,7 +1294,7 @@ fn test_error_context_and_display() {
     assert_eq!(tbl_err.loc.as_ref().unwrap().line, 2);
     assert_eq!(
         tbl_err.to_string(),
-        "[section 'data'] tbl.asm:2 (line 2): Data table not found: missing_tbl | .include_table missing_tbl"
+        "[section 'data'] tbl.asm:2: Data table not found: missing_tbl | .include_table missing_tbl"
     );
 }
 
@@ -1373,10 +1386,25 @@ fn test_code_builder_poke_doke_and_labels() {
     let poke_line = line!() + 1;
     bad.poke(0x0400u16, 0x1234u16);
     let err = bad.assemble(0x080d).unwrap_err();
-    assert_eq!(err.kind, LdastaErrorKind::InvalidAddressingMode);
+    assert_eq!(
+        err.kind,
+        LdastaErrorKind::ByteOutOfRange {
+            pc: 0x080d,
+            value: 0x1234,
+        }
+    );
     let loc = err.loc.as_ref().unwrap();
     assert!(loc.origin.ends_with("mod.rs"));
     assert_eq!(loc.line, poke_line);
+
+    let imm_err = asm!(0x0800, "lda #$1234").unwrap_err();
+    assert_eq!(
+        imm_err.kind,
+        LdastaErrorKind::ByteOutOfRange {
+            pc: 0x0800,
+            value: 0x1234,
+        }
+    );
 }
 
 #[test]

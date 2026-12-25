@@ -100,10 +100,8 @@ pub fn write_prg(path: impl AsRef<Path>, chunk: &DataChunk) -> Result<(), io::Er
     file.write_all(&chunk.data)?;
     Ok(())
 }
-#[allow(dead_code)]
-pub fn write_bin(fnam: &str, data: &Vec<u8>) -> Result<(), io::Error> {
-    let path = Path::new(fnam);
-    let mut file = File::create(&path)?;
-    file.write_all(&data)?;
+pub fn write_bin(path: impl AsRef<Path>, data: &[u8]) -> Result<(), io::Error> {
+    let mut file = File::create(path)?;
+    file.write_all(data)?;
     Ok(())
 }

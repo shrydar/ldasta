@@ -287,7 +287,12 @@ impl Assembler {
                             self.emit(0);
                         }
                     } else if let Some(v) = val {
-                        if v < 256 && zpop.is_some() {
+                        if opz == AddressingMode::IMM && final_pass && v > 0xff {
+                            return Err(LdastaError::new(LdastaErrorKind::ByteOutOfRange {
+                                pc: spc,
+                                value: v,
+                            }));
+                        } else if v < 256 && zpop.is_some() {
                             let opcode = *zpop.unwrap();
                             self.emit(opcode);
                             self.emit(v as u8);

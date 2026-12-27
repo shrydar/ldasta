@@ -1,4 +1,4 @@
-//! An opinionated, high-performance 6510 assembly and emulation toolkit.
+//! An opinionated, high-performance NMOS 6502 assembly and emulation toolkit.
 //!
 //! For full syntax, directives, and macro documentation, see the
 //! [Assembler Manual](https://github.com/shrydar/ldasta/blob/main/docs/assembler-manual.md).

@@ -1,6 +1,6 @@
 # `ldasta` Assembler User Manual
 
-`ldasta` is a Rust toolkit for 6502/6510 development (primarily targeting the Commodore 64). Its assembler is designed to be embedded directly inside Rust programs—build scripts, asset packers, code generators, and emulator-driven test suites—giving you full programmatic control over symbols, binary data, and memory layout.
+`ldasta` is a Rust toolkit for NMOS 6502 development (primarily targeting the Commodore 64). Its assembler is designed to be embedded directly inside Rust programs—build scripts, asset packers, code generators, and emulator-driven test suites—giving you full programmatic control over symbols, binary data, and memory layout.
 
 ## Table of Contents
 
@@ -305,7 +305,7 @@ Key methods:
 
 ### Opcodes and Addressing Modes
 
-`ldasta` supports all standard 6502 instructions as well as unintended NMOS 6502/6510 opcodes (`alr`, `anc`, `arr`, `dcp`, `isc`, `kil`, `las`, `lax`, `rla`, `rra`, `sax`, `sbx`, `sha`, `shx`, `shy`, `slo`, `sre`, `tas`, `xaa`).
+`ldasta` supports all standard 6502 instructions as well as unintended NMOS 6502 opcodes (`alr`, `anc`, `arr`, `dcp`, `isc`, `kil`, `las`, `lax`, `rla`, `rra`, `sax`, `sbx`, `sha`, `shx`, `shy`, `slo`, `sre`, `tas`, `xaa`).
 
 | Addressing Mode | Syntax | Notes |
 | --- | --- | --- |

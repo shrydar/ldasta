@@ -1,3 +1,38 @@
+//! An opinionated, high-performance 6510 assembly and emulation toolkit.
+//!
+//! For full syntax, directives, and macro documentation, see the
+//! [Assembler Manual](https://github.com/shrydar/ldasta/blob/main/docs/assembler-manual.md).
+//!
+//! ## Quick Start
+//! ```no_run
+//! use ldasta::{asm, sysline, DataChunk};
+//! use ldasta::emu::Emu;
+//! use ldasta::utils::write_prg;
+//!
+//! fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     // Assemble a routine starting at $080d (2061)
+//!     let code = asm!(
+//!         0x080d,
+//!         r#"
+//!             lda #$00
+//!             sta $d020    ; black border
+//!             sta $d021    ; black background
+//!             rts
+//!         "#,
+//!     )?;
+//!
+//!     // Run the assembled routine in the CPU emulator
+//!     let mut emu = Emu::new();
+//!     emu.load(&code);
+//!     emu.call(code.addr, 100, &mut ());
+//!
+//!     // Build a C64 BASIC "SYS 2061" header at $0801 and combine with the code
+//!     let prg = DataChunk::concatenate(&sysline(code.addr), &code);
+//!     write_prg("hello.prg", &prg)?;
+//!     Ok(())
+//! }
+//! ```
+
 /// Helper macro to assemble small code blocks inline.
 ///
 /// The values of trailing named arguments are passed as symbols

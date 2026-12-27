@@ -179,6 +179,18 @@ assert_eq!(
 
 Because `parse_asm!` passes an empty `SymbolTable` to the preprocessor, `#if` / `#ifdef` / `#ifndef` conditionals cannot see external defines; use `preprocess_and_parse(src, &defines)` (or `preprocess_and_parse_with_origin(origin, src, &defines)`) when you need conditional preprocessing.
 
+#### Fallible parsing with `try_parse_asm!`
+
+`try_parse_asm!` has the same source forms as `parse_asm!`, but returns `Result<Vec<AsmNode>, LdastaError>` instead of panicking. It always preprocesses with an empty `SymbolTable`, and attaches the macro call site's file and line as the source origin:
+
+```rust,ignore
+try_parse_asm!("lda #$42\n rts")?;
+try_parse_asm!("lda #${:02x}\n rts", value)?;
+try_parse_asm!(source_string)?;
+```
+
+Use this macro when the source is known at the call site and parse failures should be propagated. For external preprocessor symbols or a caller-supplied origin, use `preprocess_and_parse` or `preprocess_and_parse_with_origin` directly.
+
 ### Source Files with `preprocess_and_parse` and `Assembler`
 
 For anything larger than an inline snippet, the standard workflow is to keep your 6502 code in separate `.s` files, embed them at compile time with Rust's `include_str!`, and run the two-step pipeline:
@@ -1058,7 +1070,7 @@ assert_eq!(chunk.symbols.get("start"), Some(&0x080d));
 | `DuplicateLabel { name }` | Two labels with the same name were defined in the same scope (including via `@` export). |
 | `InvalidAddressingMode` | The instruction does not support the given operand or width hint (e.g., `lda ($ac00)`, `inx.z`, `bne.w`, `stx.w $10,y`). |
 | `BranchOutOfRange { pc, delta }` | A relative branch target is outside `-128..=127` bytes from the instruction after the branch. |
-| `ByteOutOfRange { pc, value }` | A value `> 255` was passed to `.byt`, a `.res`/`.align` fill byte, or a `.z`-hinted instruction. |
+| `ByteOutOfRange { pc, value }` | A value `> 255` was passed to `.byt`, a `.res`/`.align` fill byte, or an immediate operand or `.z`-hinted instruction. |
 | `DivisionByZero` | `/` or `%` had a zero right-hand operand during final evaluation. |
 | `OriginBackwards { pc, target }` | `.org` targeted an address lower than the current `pc` (or `merged_chunk` encountered overlapping chunks). |
 | `InvalidAlignment { pc, boundary }` | `.align 0` or `.run_aligned(0)` was specified. |
